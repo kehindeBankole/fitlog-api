@@ -2,20 +2,19 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fitlog-api",
   "main": "src/index.ts",
+  "account_id": "7507fe264eca4504f62ee0ff30a739ae",
   "compatibility_date": "2026-12-21",
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }
   },
 
-  // Placeholder ids: the real D1 database and R2 bucket are not created yet.
-  // Local dev (`wrangler dev`, `wrangler d1 ... --local`) simulates both.
-  // Replace database_id with the real id before the first deploy.
+  // Real resources on the production account. Local dev (`wrangler dev`, `--local`) still simulates both.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "fitlog",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e1c188e2-d35f-4859-81ae-99f8bed781f1",
       "migrations_dir": "migrations"
     }
   ],
@@ -44,7 +43,7 @@
   "vars": {
     "ENVIRONMENT": "production",
     "APPLE_BUNDLE_ID": "com.kehinde.fitlog",
-    "R2_ACCOUNT_ID": "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID",
+    "R2_ACCOUNT_ID": "7507fe264eca4504f62ee0ff30a739ae",
     "R2_BUCKET_NAME": "fitlog-images"
   },
 
