@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { auth } from "./routes/auth";
 import { health } from "./routes/health";
+import { items } from "./routes/items";
 import { me } from "./routes/me";
+import { outfits } from "./routes/outfits";
+import { uploads } from "./routes/uploads";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -13,6 +16,9 @@ app.route("/auth", auth);
 
 // Authenticated routes: each router applies requireAuth itself.
 app.route("/me", me);
+app.route("/uploads", uploads); // POST is authenticated; dev PUT/GET use signed URLs
+app.route("/outfits", outfits);
+app.route("/items", items);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
