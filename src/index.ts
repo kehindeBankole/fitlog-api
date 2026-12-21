@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
+import { sweepOrphanedUserObjects } from "./lib/sweep";
 import { auth } from "./routes/auth";
 import { health } from "./routes/health";
 import { items } from "./routes/items";
@@ -31,4 +32,12 @@ app.onError((err, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+
+  // Daily cron (wrangler.jsonc triggers.crons): remove R2 objects left behind by deleted accounts.
+  async scheduled(_controller, env, _ctx) {
+    const result = await sweepOrphanedUserObjects(env);
+    console.log(JSON.stringify({ msg: "orphan sweep", checked: result.checked, orphans: result.orphans.length, objects: result.objects }));
+  },
+} satisfies ExportedHandler<Env>;

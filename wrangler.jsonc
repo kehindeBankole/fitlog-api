@@ -26,6 +26,12 @@
     }
   ],
 
+  // Daily 03:17 UTC: delete R2 objects of deleted accounts (src/lib/sweep.ts). Runs only once deployed;
+  // locally, trigger it with `npm run dev -- --test-scheduled` and GET /__scheduled.
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  },
+
   // Non-secret config. Local overrides (ENVIRONMENT=development) live in .dev.vars.
   "vars": {
     "ENVIRONMENT": "production",
