@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fitlog-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-21",
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  }
+  // D1 (database) and R2 (images) bindings get added here once the
+  // resources are created. See PRD.md, section 8.
+}
