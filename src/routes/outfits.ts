@@ -88,6 +88,7 @@ export const outfits = new Hono<AppEnv>()
       return c.json(await outfitToJson(c, existing), 200);
     }
 
+    const now = new Date().toISOString();
     const row: OutfitRow = {
       id,
       user_id: userId,
@@ -99,14 +100,15 @@ export const outfits = new Hono<AppEnv>()
       activity: body.activity ?? null,
       note: body.note ?? null,
       is_public: body.isPublic ? 1 : 0,
-      created_at: new Date().toISOString(),
+      created_at: now,
+      published_at: body.isPublic ? now : null,
     };
     // Check item ownership before writing anything, then write outfit + links in one batch.
     const linked = body.itemIds?.length ? await ownedItemsOrThrow(c, body.itemIds) : [];
     const insert = c.env.DB.prepare(
-      `INSERT INTO outfits (id, user_id, worn_on, photo_key, cutout_key, temp_c, conditions, activity, note, is_public, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(row.id, row.user_id, row.worn_on, row.photo_key, row.cutout_key, row.temp_c, row.conditions, row.activity, row.note, row.is_public, row.created_at);
+      `INSERT INTO outfits (id, user_id, worn_on, photo_key, cutout_key, temp_c, conditions, activity, note, is_public, created_at, published_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(row.id, row.user_id, row.worn_on, row.photo_key, row.cutout_key, row.temp_c, row.conditions, row.activity, row.note, row.is_public, row.created_at, row.published_at);
     await c.env.DB.batch([insert, ...linkStatements(c, row.id, linked)]);
     return c.json(await outfitToJson(c, row), 201);
   })
@@ -128,11 +130,13 @@ export const outfits = new Hono<AppEnv>()
       note: pick(body.note, outfit.note),
       is_public: body.isPublic === undefined ? outfit.is_public : body.isPublic ? 1 : 0,
     };
+    // Set on the first publish only; kept if it goes private and public again.
+    if (updated.is_public === 1 && !updated.published_at) updated.published_at = new Date().toISOString();
     await c.env.DB.prepare(
-      `UPDATE outfits SET worn_on = ?, photo_key = ?, cutout_key = ?, temp_c = ?, conditions = ?, activity = ?, note = ?, is_public = ?
+      `UPDATE outfits SET worn_on = ?, photo_key = ?, cutout_key = ?, temp_c = ?, conditions = ?, activity = ?, note = ?, is_public = ?, published_at = ?
        WHERE id = ?`,
     )
-      .bind(updated.worn_on, updated.photo_key, updated.cutout_key, updated.temp_c, updated.conditions, updated.activity, updated.note, updated.is_public, outfit.id)
+      .bind(updated.worn_on, updated.photo_key, updated.cutout_key, updated.temp_c, updated.conditions, updated.activity, updated.note, updated.is_public, updated.published_at, outfit.id)
       .run();
 
     const replaced = [outfit.photo_key, outfit.cutout_key].filter(

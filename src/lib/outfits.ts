@@ -15,6 +15,8 @@ export type OutfitRow = {
   note: string | null;
   is_public: number;
   created_at: string;
+  /** First time the outfit was made public; never cleared. Not part of Outfit JSON. */
+  published_at: string | null;
 };
 
 export type OutfitJson = {

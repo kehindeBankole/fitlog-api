@@ -56,12 +56,12 @@ describe("GET /feed", () => {
 
     const fPublic1 = await post(friend, "2026-12-01", true);
     const fPrivate = await post(friend, "2026-12-02", false);
-    const fPublic2 = await post(friend, "2026-11-01", true); // worn earlier, posted later: feed sorts by createdAt
+    const fPublic2 = await post(friend, "2026-11-01", true); // worn earlier, published later: feed sorts by publish time
     await post(stranger, "2026-12-03", true);
     await post(me, "2026-12-04", true); // my own outfits are not in my feed
-    // Pin creation times so the order doesn't depend on millisecond timing.
-    await env.DB.prepare("UPDATE outfits SET created_at = ? WHERE id = ?").bind("2026-12-21T10:00:00.000Z", fPublic1.id).run();
-    await env.DB.prepare("UPDATE outfits SET created_at = ? WHERE id = ?").bind("2026-12-21T11:00:00.000Z", fPublic2.id).run();
+    // Pin publish times so the order doesn't depend on millisecond timing.
+    await env.DB.prepare("UPDATE outfits SET published_at = ? WHERE id = ?").bind("2026-12-21T10:00:00.000Z", fPublic1.id).run();
+    await env.DB.prepare("UPDATE outfits SET published_at = ? WHERE id = ?").bind("2026-12-21T11:00:00.000Z", fPublic2.id).run();
 
     expect((await api("GET", "/feed", { token: me.token })).json).toEqual({ entries: [], nextCursor: null });
 
@@ -76,7 +76,7 @@ describe("GET /feed", () => {
     expect(feed.json.entries.map((e: Json) => e.outfit.id)).not.toContain(fPrivate.id);
     const first = feed.json.entries[1];
     expect(first.author).toMatchObject({ id: friend.user.id, handle: friend.user.handle });
-    expect(first).toMatchObject({ likeCount: 2, commentCount: 1, likedByMe: true });
+    expect(first).toMatchObject({ likeCount: 2, commentCount: 1, likedByMe: true, publishedAt: "2026-12-21T10:00:00.000Z" });
     expect(feed.json.entries[0]).toMatchObject({ likeCount: 0, commentCount: 0, likedByMe: false });
     expect(Object.keys(first.outfit)).toContain("items");
 
@@ -87,6 +87,30 @@ describe("GET /feed", () => {
     // Unfollowing empties it.
     await api("DELETE", `/users/${friend.user.id}/follow`, { token: me.token });
     expect((await api("GET", "/feed", { token: me.token })).json.entries).toEqual([]);
+  });
+
+  it("orders by first publish: a later-published outfit goes on top, re-publishing does not bump", async () => {
+    const me = await signIn("pubreader");
+    const friend = await signIn("pubfriend");
+    await api("POST", `/users/${friend.user.id}/follow`, { token: me.token });
+    const old = await post(friend, "2026-12-01", false); // created first, private
+    const recent = await post(friend, "2026-12-02", true);
+    await env.DB.prepare("UPDATE outfits SET published_at = ? WHERE id = ?").bind("2026-12-21T09:00:00.000Z", recent.id).run();
+
+    const ids = async () => (await api("GET", "/feed", { token: me.token })).json.entries.map((e: Json) => e.outfit.id);
+    expect(await ids()).toEqual([recent.id]);
+
+    // Publishing the older outfit now puts it on top (publish time is later than `recent`).
+    await api("PATCH", `/outfits/${old.id}`, { token: friend.token, body: { isPublic: true } });
+    expect(await ids()).toEqual([old.id, recent.id]);
+    const firstPublish = (await env.DB.prepare("SELECT published_at FROM outfits WHERE id = ?").bind(recent.id).first<string>("published_at"))!;
+
+    // Private, then public again: `recent` keeps its original publish time and position.
+    await api("PATCH", `/outfits/${recent.id}`, { token: friend.token, body: { isPublic: false } });
+    expect(await ids()).toEqual([old.id]);
+    await api("PATCH", `/outfits/${recent.id}`, { token: friend.token, body: { isPublic: true } });
+    expect(await ids()).toEqual([old.id, recent.id]);
+    expect(await env.DB.prepare("SELECT published_at FROM outfits WHERE id = ?").bind(recent.id).first<string>("published_at")).toBe(firstPublish);
   });
 
   it("paginates with a cursor", async () => {
