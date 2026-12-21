@@ -38,6 +38,7 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 | 403 | Dev upload URL has a bad or expired signature |
 | 404 | Route does not exist, or the outfit/item does not exist **or belongs to someone else** |
 | 409 | Handle already taken, or a client-supplied id is already used by another user |
+| 429 | Rate limit hit (comments, likes, follows). Wait for the `Retry-After` seconds (60). |
 | 413 / 411 | Dev upload too large (20 MB) / missing `Content-Length` |
 | 500 | Server error |
 | 502 | Could not reach Apple to verify the token |
@@ -86,12 +87,13 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 
 ### FeedEntry
 
-The Outfit is unchanged; feed-only data sits next to it.
+The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when the outfit was **first** made public (see `GET /feed`).
 
 ```json
 {
   "outfit": { /* Outfit */ },
   "author": { /* User */ },
+  "publishedAt": "2026-12-21T10:00:00.000Z",
   "likeCount": 2,
   "commentCount": 1,
   "likedByMe": true
@@ -147,6 +149,7 @@ The Outfit is unchanged; feed-only data sits next to it.
 | GET / PATCH / DELETE | `/items/:id` | yes, owner only |
 | GET | `/users?handle=` | yes |
 | GET | `/users/:id` | yes |
+| GET | `/users/:id/outfits` | yes |
 | POST / DELETE | `/users/:id/follow` | yes |
 | GET | `/feed` | yes |
 | POST / DELETE | `/outfits/:id/like` | yes, outfit visible to me |
@@ -424,11 +427,25 @@ Exact handle lookup (case-insensitive), so people can find each other. Response 
 
 Response `200`: a Profile.
 
+### GET /users/:id/outfits
+
+The Profile tab grid. For another user: only their public outfits. For me (`:id` is my id): all my outfits, public and private.
+
+Same order and paging as `GET /outfits` (newest `wornOn` first). Query: `limit` 1 to 100 (default 50), `cursor`.
+
+Response `200`:
+
+```json
+{ "outfits": [ /* Outfit */ ], "nextCursor": null }
+```
+
+`404` for an unknown user.
+
 ### POST /users/:id/follow
 
 No body. Follows the user. Following someone you already follow is fine.
 
-Response `200`: the followed user's Profile (`isFollowing: true`, updated `followerCount`). `400` for yourself, `404` for an unknown user.
+Response `200`: the followed user's Profile (`isFollowing: true`, updated `followerCount`). `400` for yourself, `404` for an unknown user. Rate limit: 30 a minute.
 
 ### DELETE /users/:id/follow
 
@@ -438,7 +455,7 @@ Unfollow. Unfollowing someone you don't follow is fine. Response `200`: their Pr
 
 ### GET /feed
 
-Public outfits from people I follow, newest **posted** first (by `createdAt`, not `wornOn`). My own outfits are not in my feed. Outfits made private drop out right away.
+Public outfits from people I follow, newest **published** first (by `publishedAt`, not `wornOn` or `createdAt`). My own outfits are not in my feed. Outfits made private drop out right away.
 
 Query: `limit` 1 to 50 (default 20), `cursor` from the previous page.
 
@@ -453,13 +470,15 @@ Response `200`:
 
 `nextCursor` is `null` on the last page. Next page: `GET /feed?cursor=<nextCursor>` (URL-encode it).
 
-Note: an outfit switched from private to public later is placed by its original `createdAt`, so it may land below the first page.
+**Publish time rule.** `publishedAt` is set the first time an outfit becomes public: on `POST /outfits` with `isPublic: true`, or on the first `PATCH` to `isPublic: true`. It is never cleared or moved. So:
+- An old outfit published today goes to the top of followers' feeds.
+- Making an outfit private removes it from feeds. Making it public again puts it back at its **original** position. Toggling cannot bump a post to the top.
 
 ---
 
 ### POST /outfits/:id/like
 
-No body. Liking twice is fine. Response `200`:
+No body. Liking twice is fine. Rate limit: 60 a minute. Response `200`:
 
 ```json
 { "likeCount": 3, "likedByMe": true }
@@ -489,9 +508,24 @@ Response `200`:
 { "body": "love the coat" }
 ```
 
-`body`: 1 to 500 characters after trimming. Response `201`: the Comment.
+`body`: 1 to 500 characters after trimming. Rate limit: 10 a minute. Response `201`: the Comment.
 
 ### DELETE /outfits/:id/comments/:commentId
 
 The comment's author or the outfit's owner can delete it. Response `204`. `403` for anyone else who can see the outfit, `404` if the comment or outfit doesn't exist or isn't visible.
+
+---
+
+## Rate limits
+
+Per user, per minute: comments 10, likes 60, follows 30 (`POST` only; reads, unlikes and unfollows are not limited). Over the limit:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 60
+
+{ "error": "Too many requests. Try again in a minute." }
+```
+
+Show the message and don't retry automatically before `Retry-After`. Limits are counted per Cloudflare location, so they are approximate.
 
