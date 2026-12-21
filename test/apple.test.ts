@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AppleTokenError, verifyAppleIdentityToken, type AppleJwk } from "../src/lib/apple";
+import { AppleTokenError, nonceMatches, sha256Hex, verifyAppleIdentityToken, type AppleJwk } from "../src/lib/apple";
 
 const BUNDLE = "com.kehinde.fitlog";
 const now = Math.floor(Date.now() / 1000);
@@ -77,5 +77,27 @@ describe("verifyAppleIdentityToken", async () => {
     const k3 = await keyPair("k3");
     const token = await appleToken(k3.privateKey, "k3", validClaims);
     await expect(verifyAppleIdentityToken(token, BUNDLE, loader)).rejects.toThrow("Unknown signing key");
+  });
+});
+
+describe("Apple nonce", async () => {
+  const k1 = await keyPair("k1");
+  const loader = async () => [k1.jwk];
+  const raw = "3f6a1c2e-raw-nonce-from-the-app";
+
+  it("hashes like the app does (SHA-256, lowercase hex)", async () => {
+    expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("returns the token's nonce claim, which matches the raw nonce's hash", async () => {
+    const token = await appleToken(k1.privateKey, "k1", { ...validClaims, nonce: await sha256Hex(raw) });
+    const identity = await verifyAppleIdentityToken(token, BUNDLE, loader);
+    expect(await nonceMatches(raw, identity.nonce)).toBe(true);
+  });
+
+  it("rejects a different nonce, or a token without one", async () => {
+    expect(await nonceMatches("someone-elses-nonce", await sha256Hex(raw))).toBe(false);
+    expect(await nonceMatches(raw, undefined)).toBe(false);
+    expect(await nonceMatches(raw, raw)).toBe(false); // raw in the claim is not accepted
   });
 });

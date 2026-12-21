@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { AppleTokenError, verifyAppleIdentityToken } from "../lib/apple";
+import { AppleTokenError, nonceMatches, verifyAppleIdentityToken } from "../lib/apple";
 import { isDevelopment } from "../lib/auth";
 import { ApiError, notFound, unauthorized } from "../lib/errors";
 import { issueSession } from "../lib/session";
@@ -13,6 +13,8 @@ const handle = z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars
 
 const appleBody = z.object({
   identityToken: z.string().min(1),
+  // The raw nonce; Apple's token carries its SHA-256 (hex) in the `nonce` claim.
+  nonce: z.string().min(16).max(128),
   // Apple only shares the user's name on the first sign-in, so the app forwards it.
   displayName: z.string().trim().min(1).max(80).optional(),
   handle: handle.optional(),
@@ -40,6 +42,7 @@ export const auth = new Hono<AppEnv>()
       console.error(JSON.stringify({ msg: "apple verification failed", error: String(err) }));
       throw new ApiError(502, "Could not verify Apple identity token");
     }
+    if (!(await nonceMatches(body.nonce, identity.nonce))) throw unauthorized("Token nonce does not match");
 
     const existing = await getUserByAppleSub(c.env.DB, identity.sub);
     if (existing) return sessionResponse(c, existing, 200);

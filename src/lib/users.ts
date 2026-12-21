@@ -50,12 +50,36 @@ export async function createUser(
       .bind(row.id, row.apple_sub, row.handle, row.display_name, row.avatar_key, row.created_at)
       .run();
   } catch (err) {
-    if (String(err).includes("UNIQUE constraint failed: users.handle")) {
-      throw new ApiError(409, "Handle is already taken");
-    }
-    throw err;
+    throw handleConflict(err);
   }
   return row;
+}
+
+const handleConflict = (err: unknown) =>
+  String(err).includes("UNIQUE constraint failed: users.handle") ? new ApiError(409, "That handle is taken.") : err;
+
+/** Changes the handle and/or display name. `displayName: null` clears it. Throws 409 if the handle is taken. */
+export async function updateUserProfile(
+  db: D1Database,
+  id: string,
+  changes: { handle?: string; displayName?: string | null },
+): Promise<void> {
+  const sets: string[] = [];
+  const values: (string | null)[] = [];
+  if (changes.handle !== undefined) {
+    sets.push("handle = ?");
+    values.push(changes.handle);
+  }
+  if (changes.displayName !== undefined) {
+    sets.push("display_name = ?");
+    values.push(changes.displayName);
+  }
+  if (sets.length === 0) return;
+  try {
+    await db.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...values, id).run();
+  } catch (err) {
+    throw handleConflict(err);
+  }
 }
 
 export const toUserJson = (row: UserRow, avatarUrl: string | null): UserJson => ({

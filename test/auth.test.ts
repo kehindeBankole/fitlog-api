@@ -87,10 +87,18 @@ describe("POST /auth/dev", () => {
   });
 });
 
+const NONCE = "8c1f0a6e-3b7d-4e1a-9f2c-5d6e7f8a9b0c";
+
 describe("POST /auth/apple", () => {
   it("returns 401 for a token that is not a valid Apple JWT", async () => {
-    const res = await api("POST", "/auth/apple", { body: { identityToken: "a.b.c" } });
+    const res = await api("POST", "/auth/apple", { body: { identityToken: "a.b.c", nonce: NONCE } });
     expect(res.status).toBe(401);
+  });
+
+  it("returns 400 when the nonce is missing", async () => {
+    const res = await api("POST", "/auth/apple", { body: { identityToken: "a.b.c" } });
+    expect(res.status).toBe(400);
+    expect(res.json.details[0].path).toBe("nonce");
   });
 
   it("returns 400 when identityToken is missing", async () => {

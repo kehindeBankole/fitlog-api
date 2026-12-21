@@ -137,8 +137,7 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 | GET | `/health` | no |
 | POST | `/auth/apple` | no |
 | POST | `/auth/dev` | no, development only |
-| GET | `/me` | yes |
-| DELETE | `/me` | yes |
+| GET / PATCH / DELETE | `/me` | yes |
 | POST | `/uploads` | yes |
 | GET | `/outfits` | yes |
 | POST | `/outfits` | yes |
@@ -170,6 +169,8 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 
 Exchange a Sign in with Apple identity token for a Fitlog session. The token's `aud` must be the bundle id `com.kehinde.fitlog`.
 
+**Nonce (required).** Before showing the Apple sheet, the app makes a random string (the raw nonce) and sets `request.nonce` to its SHA-256 as lowercase hex. Apple copies that hash into the token's `nonce` claim. Send the raw nonce here; the server hashes it and compares. A token without a matching nonce is rejected with `401`, so a captured token cannot be replayed. In the app, use `AppleNonce` (`raw` here, `hashed` on the request).
+
 Apple sends the user's name only on the first sign-in, so pass it as `displayName` when you have it. `handle` is optional: without it, a new user gets `user_xxxxxxxxxx`. Both are ignored for an existing user.
 
 Request:
@@ -177,12 +178,13 @@ Request:
 ```json
 {
   "identityToken": "eyJraWQiOiJXNldjT0tCIiwiYWxnIjoiUlMyNTYifQ…",
+  "nonce": "D1A3C0E4-6F0B-4E7A-9B52-0C8F7A1E2D3B",
   "displayName": "Ada",
   "handle": "ada"
 }
 ```
 
-`handle`: 3 to 30 characters, `a-z 0-9 _ .`, lowercased by the server.
+`nonce`: 16 to 128 characters. `handle`: 3 to 30 characters, `a-z 0-9 _ .`, lowercased by the server.
 
 Response `201` (new user) or `200` (existing user):
 
@@ -194,7 +196,7 @@ Response `201` (new user) or `200` (existing user):
 }
 ```
 
-Errors: `401` invalid/expired Apple token, `409` handle taken, `502` Apple keys unreachable.
+Errors: `400` missing nonce, `401` invalid/expired Apple token or nonce mismatch, `409` handle taken, `502` Apple keys unreachable.
 
 Sessions last 30 days. There is no refresh endpoint: on any `401`, sign in again.
 
@@ -221,6 +223,18 @@ curl -s -X POST localhost:8787/auth/dev -H 'content-type: application/json' -d '
 ### GET /me
 
 Response `200`: a User.
+
+### PATCH /me
+
+Change your handle and/or display name (the handle picker and profile edit). Send at least one field; fields you leave out are not changed.
+
+```json
+{ "handle": "ada", "displayName": "Ada L." }
+```
+
+`handle`: same rule as sign-in (3 to 30 of `a-z 0-9 _ .`, trimmed and lowercased). Keeping your own handle is fine. `displayName`: up to 80 characters; `null` or `""` clears it.
+
+Response `200`: the updated User. Errors: `400` invalid field or empty body, `409` `{ "error": "That handle is taken." }`.
 
 ### DELETE /me
 

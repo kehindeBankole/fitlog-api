@@ -9,7 +9,8 @@ const CLOCK_SKEW_SECONDS = 60;
 const JWKS_TTL_MS = 60 * 60 * 1000;
 
 export type AppleJwk = JsonWebKey & { kid: string; alg?: string };
-export type AppleIdentity = { sub: string; email?: string };
+/** `nonce` is the claim as Apple put it in the token: the SHA-256 hex the app set on the request. */
+export type AppleIdentity = { sub: string; email?: string; nonce?: string };
 export type JwksLoader = (forceRefresh: boolean) => Promise<AppleJwk[]>;
 
 export class AppleTokenError extends Error {}
@@ -84,5 +85,24 @@ export async function verifyAppleIdentityToken(
   }
   if (typeof claims.sub !== "string" || !claims.sub) throw new AppleTokenError("Token has no subject");
 
-  return { sub: claims.sub, email: typeof claims.email === "string" ? claims.email : undefined };
+  return {
+    sub: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : undefined,
+    nonce: typeof claims.nonce === "string" ? claims.nonce : undefined,
+  };
+}
+
+/** Lowercase hex SHA-256 of a UTF-8 string, as the app computes it for `request.nonce`. */
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Replay protection: the app makes a random nonce, gives Apple its SHA-256, and sends us the raw value.
+ * The token is only accepted if its `nonce` claim is the hash of what we were sent.
+ */
+export async function nonceMatches(rawNonce: string, claim: string | undefined): Promise<boolean> {
+  if (!claim) return false;
+  return (await sha256Hex(rawNonce)) === claim.toLowerCase();
 }
