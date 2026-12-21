@@ -6,7 +6,36 @@
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }
+  },
+
+  // Placeholder ids: the real D1 database and R2 bucket are not created yet.
+  // Local dev (`wrangler dev`, `wrangler d1 ... --local`) simulates both.
+  // Replace database_id with the real id before the first deploy.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fitlog",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "fitlog-images"
+    }
+  ],
+
+  // Non-secret config. Local overrides (ENVIRONMENT=development) live in .dev.vars.
+  "vars": {
+    "ENVIRONMENT": "production",
+    "APPLE_BUNDLE_ID": "com.kehinde.fitlog",
+    "R2_ACCOUNT_ID": "REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID",
+    "R2_BUCKET_NAME": "fitlog-images"
+  },
+
+  // Set with `wrangler secret put` before deploying; locally they come from .dev.vars.
+  "secrets": {
+    "required": ["SESSION_SECRET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]
   }
-  // D1 (database) and R2 (images) bindings get added here once the
-  // resources are created. See PRD.md, section 8.
 }

@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development. .dev.vars is gitignored.
+ENVIRONMENT=development
+SESSION_SECRET=dev-only-session-secret-change-me-0123456789
+# Leave the R2 keys empty to use the dev upload fallback (PUT/GET /uploads/<key> on the Worker).
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
