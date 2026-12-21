@@ -1,0 +1,67 @@
+import { ApiError } from "./errors";
+
+export type UserRow = {
+  id: string;
+  apple_sub: string | null;
+  handle: string;
+  display_name: string | null;
+  avatar_key: string | null;
+  created_at: string;
+};
+
+export type UserJson = {
+  id: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
+};
+
+export const HANDLE_PATTERN = /^[a-z0-9_.]{3,30}$/;
+
+export const getUserById = (db: D1Database, id: string) =>
+  db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<UserRow>();
+
+export const getUserByAppleSub = (db: D1Database, sub: string) =>
+  db.prepare("SELECT * FROM users WHERE apple_sub = ?").bind(sub).first<UserRow>();
+
+export const getUserByHandle = (db: D1Database, handle: string) =>
+  db.prepare("SELECT * FROM users WHERE handle = ?").bind(handle).first<UserRow>();
+
+const randomHandle = () => `user_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+
+export async function createUser(
+  db: D1Database,
+  input: { appleSub: string | null; handle?: string; displayName?: string | null },
+): Promise<UserRow> {
+  const row: UserRow = {
+    id: crypto.randomUUID(),
+    apple_sub: input.appleSub,
+    handle: input.handle ?? randomHandle(),
+    display_name: input.displayName ?? null,
+    avatar_key: null,
+    created_at: new Date().toISOString(),
+  };
+  try {
+    await db
+      .prepare(
+        "INSERT INTO users (id, apple_sub, handle, display_name, avatar_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .bind(row.id, row.apple_sub, row.handle, row.display_name, row.avatar_key, row.created_at)
+      .run();
+  } catch (err) {
+    if (String(err).includes("UNIQUE constraint failed: users.handle")) {
+      throw new ApiError(409, "Handle is already taken");
+    }
+    throw err;
+  }
+  return row;
+}
+
+export const toUserJson = (row: UserRow, avatarUrl: string | null): UserJson => ({
+  id: row.id,
+  handle: row.handle,
+  displayName: row.display_name,
+  avatarUrl,
+  createdAt: row.created_at,
+});

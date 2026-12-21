@@ -1,11 +1,18 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
+import { auth } from "./routes/auth";
 import { health } from "./routes/health";
+import { me } from "./routes/me";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
 
+// Public routes
 app.route("/health", health);
+app.route("/auth", auth);
+
+// Authenticated routes: each router applies requireAuth itself.
+app.route("/me", me);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 
