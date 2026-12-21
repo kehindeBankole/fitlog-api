@@ -97,6 +97,7 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 | POST | `/auth/apple` | no |
 | POST | `/auth/dev` | no, development only |
 | GET | `/me` | yes |
+| DELETE | `/me` | yes |
 | POST | `/uploads` | yes |
 | GET | `/outfits` | yes |
 | POST | `/outfits` | yes |
@@ -171,6 +172,18 @@ curl -s -X POST localhost:8787/auth/dev -H 'content-type: application/json' -d '
 ### GET /me
 
 Response `200`: a User.
+
+### DELETE /me
+
+Deletes the account permanently (PRD §9). There is no undo, so confirm in the app first. No body.
+
+Response `204`. What it removes:
+- Every image the user uploaded (everything under `users/<id>/` in R2), including uploads never attached to an outfit.
+- The user, their outfits, items and item links, follows in both directions, their likes and comments, and other people's likes and comments on their outfits.
+
+After `204`, the old token returns `401`. Clear the local SwiftData store and sign out. The handle is free again. Signing in with the same Apple ID later creates a new, empty account.
+
+If the request fails (`500`), nothing has been removed from the database yet. It is safe to retry.
 
 ---
 

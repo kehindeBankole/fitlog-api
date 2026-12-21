@@ -65,3 +65,10 @@ export const toUserJson = (row: UserRow, avatarUrl: string | null): UserJson => 
   avatarUrl,
   createdAt: row.created_at,
 });
+
+/**
+ * Deletes the user row. ON DELETE CASCADE removes their outfits, items, outfit_items,
+ * follows (both directions), likes and comments, plus other users' likes and comments
+ * on their outfits.
+ */
+export const deleteUserRows = (db: D1Database, id: string) => db.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
