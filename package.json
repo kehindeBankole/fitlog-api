@@ -9,7 +9,14 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
     "typescript": "^7.1.2",
+    "vitest": "~4.1.0",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "aws4fetch": "^1.0.20",
+    "hono": "^5.0.4",
+    "zod": "^4.6.7"
   }
 }
