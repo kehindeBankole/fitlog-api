@@ -7,6 +7,8 @@ export type UserRow = {
   display_name: string | null;
   avatar_key: string | null;
   created_at: string;
+  /** Sealed Apple refresh token (src/lib/secret-box.ts); never leaves the server. */
+  apple_refresh_token: string | null;
 };
 
 export type UserJson = {
@@ -41,6 +43,7 @@ export async function createUser(
     display_name: input.displayName ?? null,
     avatar_key: null,
     created_at: new Date().toISOString(),
+    apple_refresh_token: null,
   };
   try {
     await db
@@ -57,6 +60,9 @@ export async function createUser(
 
 const handleConflict = (err: unknown) =>
   String(err).includes("UNIQUE constraint failed: users.handle") ? new ApiError(409, "That handle is taken.") : err;
+
+export const setAppleRefreshToken = (db: D1Database, id: string, sealed: string | null) =>
+  db.prepare("UPDATE users SET apple_refresh_token = ? WHERE id = ?").bind(sealed, id).run();
 
 /** Changes the handle and/or display name. `displayName: null` clears it. Throws 409 if the handle is taken. */
 export async function updateUserProfile(

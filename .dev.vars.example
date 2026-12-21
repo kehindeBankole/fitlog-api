@@ -4,3 +4,8 @@ SESSION_SECRET=dev-only-session-secret-change-me-0123456789
 # Leave the R2 keys empty to use the dev upload fallback (PUT/GET /uploads/<key> on the Worker).
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
+# Optional: Sign in with Apple key for token exchange and revocation. Leave unset locally;
+# without them the Worker skips both (see docs/DEPLOY.md, "Apple token revocation").
+# APPLE_TEAM_ID=
+# APPLE_KEY_ID=
+# APPLE_PRIVATE_KEY=

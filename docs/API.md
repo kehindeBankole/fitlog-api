@@ -179,12 +179,13 @@ Request:
 {
   "identityToken": "eyJraWQiOiJXNldjT0tCIiwiYWxnIjoiUlMyNTYifQ…",
   "nonce": "D1A3C0E4-6F0B-4E7A-9B52-0C8F7A1E2D3B",
+  "authorizationCode": "c1a2b3…",
   "displayName": "Ada",
   "handle": "ada"
 }
 ```
 
-`nonce`: 16 to 128 characters. `handle`: 3 to 30 characters, `a-z 0-9 _ .`, lowercased by the server.
+`authorizationCode`: `ASAuthorizationAppleIDCredential.authorizationCode` as UTF-8. Send it on every Apple sign-in; it's single-use and expires after 5 minutes. The server exchanges it with Apple for a refresh token, which lets `DELETE /me` revoke the Apple sign-in. Optional: without it (or before the server's Apple key is set up) sign-in works the same, but the account can't be revoked with Apple. A failed exchange never fails the sign-in. `nonce`: 16 to 128 characters. `handle`: 3 to 30 characters, `a-z 0-9 _ .`, lowercased by the server.
 
 Response `201` (new user) or `200` (existing user):
 
@@ -241,6 +242,7 @@ Response `200`: the updated User. Errors: `400` invalid field or empty body, `40
 Deletes the account permanently (PRD §9). There is no undo, so confirm in the app first. No body.
 
 Response `204`. What it removes:
+- The Sign in with Apple link: the server revokes the stored Apple refresh token first (best effort; if Apple is unreachable the deletion still goes ahead).
 - Every image the user uploaded (everything under `users/<id>/` in R2), including uploads never attached to an outfit.
 - The user, their outfits, items and item links, follows in both directions, their likes and comments, and other people's likes and comments on their outfits.
 
