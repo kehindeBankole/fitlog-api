@@ -183,7 +183,7 @@ Response `204`. What it removes:
 
 After `204`, the old token returns `401`. Clear the local SwiftData store and sign out. The handle is free again. Signing in with the same Apple ID later creates a new, empty account.
 
-If the request fails (`500`), nothing has been removed from the database yet. It is safe to retry.
+If the request fails (`500`), the account still exists, though some images may already be gone. Retry the DELETE.
 
 ---
 
