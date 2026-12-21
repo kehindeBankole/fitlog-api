@@ -32,7 +32,7 @@ app.notFound((c) => c.json({ error: "Not found" }, 404));
 app.onError((err, c) => {
   if (err instanceof ApiError) {
     const body = err.details === undefined ? { error: err.message } : { error: err.message, details: err.details };
-    return c.json(body, err.status);
+    return c.json(body, err.status, err.status === 429 ? { "Retry-After": "60" } : undefined);
   }
   console.error(JSON.stringify({ msg: "unhandled error", path: c.req.path, error: String(err), stack: err.stack }));
   return c.json({ error: "Internal server error" }, 500);

@@ -5,6 +5,7 @@ import { decodeCursor } from "../lib/cursor";
 import { badRequest, notFound } from "../lib/errors";
 import { listOutfits, outfitsToJson } from "../lib/outfits";
 import { idParam } from "../lib/params";
+import { rateLimit } from "../lib/rate-limit";
 import { followCounts } from "../lib/social";
 import { maybeSignedUrl } from "../lib/storage";
 import { getUserByHandle, getUserById, HANDLE_PATTERN, toUserJson, type UserRow } from "../lib/users";
@@ -52,7 +53,7 @@ export const users = new Hono<AppEnv>()
     const { page, nextCursor } = await listOutfits(c.env.DB, target.id, q.limit, after, !isMe);
     return c.json({ outfits: await outfitsToJson(c, page), nextCursor });
   })
-  .post("/:id/follow", async (c) => {
+  .post("/:id/follow", rateLimit("FOLLOW_LIMITER"), async (c) => {
     const target = await targetUser(c);
     const me = c.get("userId");
     if (target.id === me) throw badRequest("You cannot follow yourself");

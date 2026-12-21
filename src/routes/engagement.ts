@@ -5,6 +5,7 @@ import { decodeCursor, paginate } from "../lib/cursor";
 import { ApiError, badRequest, notFound } from "../lib/errors";
 import { getOutfit, type OutfitRow } from "../lib/outfits";
 import { idParam } from "../lib/params";
+import { rateLimit } from "../lib/rate-limit";
 import { canView, engagementFor, usersJsonById } from "../lib/social";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
@@ -39,7 +40,7 @@ export const engagement = new Hono<AppEnv>()
   .use("/:id/like", requireAuth)
   .use("/:id/comments", requireAuth)
   .use("/:id/comments/*", requireAuth)
-  .post("/:id/like", async (c) => {
+  .post("/:id/like", rateLimit("LIKE_LIMITER"), async (c) => {
     const outfit = await visibleOutfit(c);
     await c.env.DB.prepare("INSERT OR IGNORE INTO likes (user_id, outfit_id, created_at) VALUES (?, ?, ?)")
       .bind(c.get("userId"), outfit.id, new Date().toISOString())
@@ -64,7 +65,7 @@ export const engagement = new Hono<AppEnv>()
     const { page, nextCursor } = paginate((await stmt.all<CommentRow>()).results, q.limit, (r) => [r.created_at, r.id]);
     return c.json({ comments: await commentsToJson(c, page), nextCursor });
   })
-  .post("/:id/comments", async (c) => {
+  .post("/:id/comments", rateLimit("COMMENT_LIMITER"), async (c) => {
     const outfit = await visibleOutfit(c);
     const { body } = await parseJson(c, commentBody);
     const row: CommentRow = {
