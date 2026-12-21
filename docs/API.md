@@ -71,6 +71,45 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 }
 ```
 
+### Profile
+
+```json
+{
+  "user": { /* User */ },
+  "followerCount": 12,
+  "followingCount": 30,
+  "isFollowing": true
+}
+```
+
+`isFollowing`: whether **I** follow this user.
+
+### FeedEntry
+
+The Outfit is unchanged; feed-only data sits next to it.
+
+```json
+{
+  "outfit": { /* Outfit */ },
+  "author": { /* User */ },
+  "likeCount": 2,
+  "commentCount": 1,
+  "likedByMe": true
+}
+```
+
+### Comment
+
+```json
+{
+  "id": "0d6c1f9e-3f0a-4d8e-9a57-1b2c3d4e5f60",
+  "outfitId": "e9ea60e6-a93d-48b4-ab50-6aac8d941551",
+  "body": "love the coat",
+  "createdAt": "2026-12-21T11:02:10.512Z",
+  "author": { /* User */ }
+}
+```
+
 ### Outfit
 
 ```json
@@ -106,8 +145,15 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 | DELETE | `/outfits/:id/items/:itemId` | yes, owner only |
 | GET / POST | `/items` | yes |
 | GET / PATCH / DELETE | `/items/:id` | yes, owner only |
+| GET | `/users?handle=` | yes |
+| GET | `/users/:id` | yes |
+| POST / DELETE | `/users/:id/follow` | yes |
+| GET | `/feed` | yes |
+| POST / DELETE | `/outfits/:id/like` | yes, outfit visible to me |
+| GET / POST | `/outfits/:id/comments` | yes, outfit visible to me |
+| DELETE | `/outfits/:id/comments/:commentId` | yes, comment author or outfit owner |
 
-Feed, likes, comments and follows (PRD P1) are not built yet.
+"Visible to me" means the outfit is mine or `isPublic` is true. Anything else is `404`. `GET /outfits/:id` itself stays owner only: the feed entry already carries the full outfit.
 
 ---
 
@@ -365,3 +411,87 @@ Response `200`: the updated Item.
 ### DELETE /items/:id
 
 Response `204`. Removes the item from every outfit it was linked to, and deletes its crop image.
+
+---
+
+## Social (PRD P1)
+
+### GET /users?handle=ada
+
+Exact handle lookup (case-insensitive), so people can find each other. Response `200`: a Profile. `404` if no such handle. `400` if `handle` is missing or invalid.
+
+### GET /users/:id
+
+Response `200`: a Profile.
+
+### POST /users/:id/follow
+
+No body. Follows the user. Following someone you already follow is fine.
+
+Response `200`: the followed user's Profile (`isFollowing: true`, updated `followerCount`). `400` for yourself, `404` for an unknown user.
+
+### DELETE /users/:id/follow
+
+Unfollow. Unfollowing someone you don't follow is fine. Response `200`: their Profile (`isFollowing: false`).
+
+---
+
+### GET /feed
+
+Public outfits from people I follow, newest **posted** first (by `createdAt`, not `wornOn`). My own outfits are not in my feed. Outfits made private drop out right away.
+
+Query: `limit` 1 to 50 (default 20), `cursor` from the previous page.
+
+Response `200`:
+
+```json
+{
+  "entries": [ /* FeedEntry */ ],
+  "nextCursor": "WyIyMDI2LTEyLTIxVDEw…"
+}
+```
+
+`nextCursor` is `null` on the last page. Next page: `GET /feed?cursor=<nextCursor>` (URL-encode it).
+
+Note: an outfit switched from private to public later is placed by its original `createdAt`, so it may land below the first page.
+
+---
+
+### POST /outfits/:id/like
+
+No body. Liking twice is fine. Response `200`:
+
+```json
+{ "likeCount": 3, "likedByMe": true }
+```
+
+### DELETE /outfits/:id/like
+
+Unlike. Response `200`: `{ "likeCount": 2, "likedByMe": false }`.
+
+Both return `404` if the outfit is not visible to me.
+
+---
+
+### GET /outfits/:id/comments
+
+Oldest first, so a thread reads top to bottom. Query: `limit` 1 to 100 (default 50), `cursor`.
+
+Response `200`:
+
+```json
+{ "comments": [ /* Comment */ ], "nextCursor": null }
+```
+
+### POST /outfits/:id/comments
+
+```json
+{ "body": "love the coat" }
+```
+
+`body`: 1 to 500 characters after trimming. Response `201`: the Comment.
+
+### DELETE /outfits/:id/comments/:commentId
+
+The comment's author or the outfit's owner can delete it. Response `204`. `403` for anyone else who can see the outfit, `404` if the comment or outfit doesn't exist or isn't visible.
+
