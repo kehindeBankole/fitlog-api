@@ -87,7 +87,7 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 
 ### FeedEntry
 
-The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when the outfit was **first** made public (see `GET /feed`).
+The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when the outfit was **first** made public (see `GET /feed`); `null` only for my own outfit that was never public (from `GET /outfits/:id/entry` or `GET /me/saves`). `savedByMe` is whether **I** saved it; saves are private, so there is no save count.
 
 ```json
 {
@@ -96,7 +96,8 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
   "publishedAt": "2026-12-21T10:00:00.000Z",
   "likeCount": 2,
   "commentCount": 1,
-  "likedByMe": true
+  "likedByMe": true,
+  "savedByMe": false
 }
 ```
 
@@ -138,6 +139,7 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 | POST | `/auth/apple` | no |
 | POST | `/auth/dev` | no, development only |
 | GET / PATCH / DELETE | `/me` | yes |
+| GET | `/me/saves` | yes |
 | POST | `/uploads` | yes |
 | GET | `/outfits` | yes |
 | POST | `/outfits` | yes |
@@ -151,11 +153,13 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 | GET | `/users/:id/outfits` | yes |
 | POST / DELETE | `/users/:id/follow` | yes |
 | GET | `/feed` | yes |
+| GET | `/outfits/:id/entry` | yes, outfit visible to me |
 | POST / DELETE | `/outfits/:id/like` | yes, outfit visible to me |
+| POST / DELETE | `/outfits/:id/save` | yes, outfit visible to me (DELETE also works on a save of an outfit that went private) |
 | GET / POST | `/outfits/:id/comments` | yes, outfit visible to me |
 | DELETE | `/outfits/:id/comments/:commentId` | yes, comment author or outfit owner |
 
-"Visible to me" means the outfit is mine or `isPublic` is true. Anything else is `404`. `GET /outfits/:id` itself stays owner only: the feed entry already carries the full outfit.
+"Visible to me" means the outfit is mine or `isPublic` is true. Anything else is `404`. `GET /outfits/:id` itself stays owner only (sync uses it); for detail screens use `GET /outfits/:id/entry`.
 
 ---
 
@@ -346,7 +350,11 @@ Response `201`: the Outfit (with `items`). `200` if `id` already existed for you
 
 ### GET /outfits/:id
 
-Response `200`: the Outfit. `404` if it does not exist or is not yours (including other users' public outfits, until the feed ships).
+Response `200`: the Outfit. `404` if it does not exist or is not yours, including other users' public outfits: use `GET /outfits/:id/entry` for those.
+
+### GET /outfits/:id/entry
+
+One outfit as a FeedEntry (outfit, author, counts, `likedByMe`, `savedByMe`), for Feed or Profile → detail. Works for my own outfits and for anyone's public outfit, followed or not (the same rule as likes, comments and profile grids). `404` otherwise.
 
 ---
 
@@ -505,6 +513,31 @@ No body. Liking twice is fine. Rate limit: 60 a minute. Response `200`:
 Unlike. Response `200`: `{ "likeCount": 2, "likedByMe": false }`.
 
 Both return `404` if the outfit is not visible to me.
+
+---
+
+### POST /outfits/:id/save
+
+Saves (bookmarks) an outfit. No body. Saving twice is fine. Saves are private: the owner is not told and there is no count. I can save my own outfits too. Response `200`: `{ "savedByMe": true }`. `404` if the outfit is not visible to me.
+
+### DELETE /outfits/:id/save
+
+Unsave. Response `200`: `{ "savedByMe": false }`, also when it was not saved. Works even if the outfit has since gone private, so a stale bookmark can be removed. `404` only when there was nothing to remove and the outfit is not visible to me.
+
+### GET /me/saves
+
+My saved outfits, newest **save** first. Query: `limit` 1 to 50 (default 20), `cursor` from the previous page.
+
+Response `200`:
+
+```json
+{
+  "entries": [ { /* FeedEntry */, "savedAt": "2026-12-21T10:00:00.000Z" } ],
+  "nextCursor": null
+}
+```
+
+An outfit that goes private drops out of the list but the save is kept: it comes back if the outfit is made public again. A save disappears for good when the outfit or either account is deleted.
 
 ---
 
