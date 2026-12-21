@@ -104,11 +104,11 @@ export async function deleteObjects(env: Env, keys: (string | null)[]) {
 }
 
 /** Deletes every object under a prefix, one listed page (max 1000 keys) at a time. Returns the count. */
-export async function deletePrefix(env: Env, prefix: string): Promise<number> {
+export async function deletePrefix(env: Env, prefix: string, pageSize = 1000): Promise<number> {
   let deleted = 0;
   let cursor: string | undefined;
   do {
-    const page = await env.BUCKET.list({ prefix, cursor, limit: 1000 });
+    const page = await env.BUCKET.list({ prefix, cursor, limit: pageSize });
     if (page.objects.length) {
       await env.BUCKET.delete(page.objects.map((o) => o.key));
       deleted += page.objects.length;

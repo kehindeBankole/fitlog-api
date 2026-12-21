@@ -83,10 +83,11 @@ describe("DELETE /me", () => {
 
 describe("deletePrefix", () => {
   it("pages through more than one list page", async () => {
+    // A small page size exercises the cursor loop without writing 1000+ objects.
     const prefix = `users/${crypto.randomUUID()}/`;
-    await Promise.all(Array.from({ length: 1005 }, (_, i) => env.BUCKET.put(`${prefix}${i}.png`, "x")));
+    await Promise.all(Array.from({ length: 7 }, (_, i) => env.BUCKET.put(`${prefix}${i}.png`, "x")));
     await env.BUCKET.put("users/someone-else/keep.png", "x");
-    expect(await deletePrefix(env, prefix)).toBe(1005);
+    expect(await deletePrefix(env, prefix, 3)).toBe(7);
     expect((await env.BUCKET.list({ prefix })).objects).toHaveLength(0);
     expect(await env.BUCKET.head("users/someone-else/keep.png")).not.toBeNull();
   });
