@@ -3,8 +3,8 @@ import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { decodeCursor, paginate } from "../lib/cursor";
 import { badRequest } from "../lib/errors";
-import { outfitsToJson, type OutfitRow } from "../lib/outfits";
-import { engagementFor, usersJsonById } from "../lib/social";
+import type { OutfitRow } from "../lib/outfits";
+import { feedEntries } from "../lib/social";
 import { parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
 
@@ -28,17 +28,5 @@ export const feed = new Hono<AppEnv>().use(requireAuth).get("/", async (c) => {
     : c.env.DB.prepare(`${base} ${order}`).bind(me, q.limit + 1);
   const { page, nextCursor } = paginate((await stmt.all<OutfitRow>()).results, q.limit, (r) => [r.published_at!, r.id]);
 
-  const ids = page.map((r) => r.id);
-  const [outfits, authors, engagement] = await Promise.all([
-    outfitsToJson(c, page),
-    usersJsonById(c, page.map((r) => r.user_id)),
-    engagementFor(c.env.DB, ids, me),
-  ]);
-  const entries = page.map((row, i) => ({
-    outfit: outfits[i]!,
-    author: authors.get(row.user_id)!,
-    publishedAt: row.published_at!,
-    ...engagement.get(row.id)!,
-  }));
-  return c.json({ entries, nextCursor });
+  return c.json({ entries: await feedEntries(c, page, me), nextCursor });
 });

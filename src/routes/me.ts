@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { appleKeyConfig, openRefreshToken, revokeRefreshToken } from "../lib/apple-tokens";
 import { requireAuth } from "../lib/auth";
-import { notFound } from "../lib/errors";
+import { decodeCursor, paginate } from "../lib/cursor";
+import { badRequest, notFound } from "../lib/errors";
+import type { OutfitRow } from "../lib/outfits";
+import { feedEntries } from "../lib/social";
 import { deletePrefix, maybeSignedUrl, userKeyPrefix } from "../lib/storage";
 import { deleteUserRows, getUserById, HANDLE_PATTERN, toUserJson, updateUserProfile } from "../lib/users";
-import { parseJson } from "../lib/validation";
+import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
 
 const profileChanges = z
@@ -33,6 +36,11 @@ async function revokeApple(env: Env, userId: string): Promise<string> {
   return (await revokeRefreshToken(config, token)) ? "revoked" : "failed";
 }
 
+const savesQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  cursor: z.string().optional(),
+});
+
 export const me = new Hono<AppEnv>()
   .use(requireAuth)
   .get("/", async (c) => {
@@ -42,6 +50,23 @@ export const me = new Hono<AppEnv>()
     return c.json(toUserJson(user, avatarUrl));
   })
   // Handle picker and name edit. 409 when another user has the handle.
+  // My saved outfits, newest save first. Outfits that went private are left out (the save is kept).
+  .get("/saves", async (c) => {
+    const q = parseQuery(c, savesQuery);
+    const after = q.cursor ? decodeCursor(q.cursor, 2) : null;
+    if (q.cursor && !after) throw badRequest("Invalid cursor");
+    const me = c.get("userId");
+    const base = `SELECT o.*, s.created_at AS saved_at FROM saves s JOIN outfits o ON o.id = s.outfit_id
+                  WHERE s.user_id = ?1 AND (o.is_public = 1 OR o.user_id = ?1)`;
+    const order = "ORDER BY s.created_at DESC, s.outfit_id DESC";
+    const stmt = after
+      ? c.env.DB.prepare(`${base} AND (s.created_at, s.outfit_id) < (?2, ?3) ${order} LIMIT ?4`).bind(me, ...after, q.limit + 1)
+      : c.env.DB.prepare(`${base} ${order} LIMIT ?2`).bind(me, q.limit + 1);
+    const rows = (await stmt.all<OutfitRow & { saved_at: string }>()).results;
+    const { page, nextCursor } = paginate(rows, q.limit, (r) => [r.saved_at, r.id]);
+    const entries = await feedEntries(c, page, me);
+    return c.json({ entries: entries.map((e, i) => ({ ...e, savedAt: page[i]!.saved_at })), nextCursor });
+  })
   .patch("/", async (c) => {
     const userId = c.get("userId");
     const changes = await parseJson(c, profileChanges);

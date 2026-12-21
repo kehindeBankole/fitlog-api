@@ -6,7 +6,7 @@ import { ApiError, badRequest, notFound } from "../lib/errors";
 import { getOutfit, type OutfitRow } from "../lib/outfits";
 import { idParam } from "../lib/params";
 import { rateLimit } from "../lib/rate-limit";
-import { canView, engagementFor, usersJsonById } from "../lib/social";
+import { canView, engagementFor, feedEntries, usersJsonById } from "../lib/social";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
 
@@ -35,9 +35,31 @@ async function commentsToJson(c: AppContext, rows: CommentRow[]) {
   return rows.map((r) => ({ id: r.id, outfitId: r.outfit_id, body: r.body, createdAt: r.created_at, author: authors.get(r.user_id)! }));
 }
 
-/** Likes and comments, mounted under /outfits next to the owner-only outfit routes. */
+/** Detail, likes, comments and saves, mounted under /outfits next to the owner-only outfit routes. */
 export const engagement = new Hono<AppEnv>()
   .use("/:id/like", requireAuth)
+  .use("/:id/save", requireAuth)
+  .use("/:id/entry", requireAuth)
+  // One outfit as a feed entry, for Feed or Profile -> detail: mine, or anyone's public one.
+  .get("/:id/entry", async (c) => {
+    const outfit = await visibleOutfit(c);
+    return c.json((await feedEntries(c, [outfit], c.get("userId")))[0]);
+  })
+  // Saves are private bookmarks: no counts, nobody else is told.
+  .post("/:id/save", async (c) => {
+    const outfit = await visibleOutfit(c);
+    await c.env.DB.prepare("INSERT OR IGNORE INTO saves (user_id, outfit_id, created_at) VALUES (?, ?, ?)")
+      .bind(c.get("userId"), outfit.id, new Date().toISOString())
+      .run();
+    return c.json({ savedByMe: true });
+  })
+  // Also works after the outfit went private, so a stale bookmark can always be removed.
+  .delete("/:id/save", async (c) => {
+    const id = idParam(c.req.param("id")!, "Outfit");
+    const removed = await c.env.DB.prepare("DELETE FROM saves WHERE user_id = ? AND outfit_id = ?").bind(c.get("userId"), id).run();
+    if (!removed.meta.changes) await visibleOutfit(c); // nothing to remove: 404 unless the outfit is visible
+    return c.json({ savedByMe: false });
+  })
   .use("/:id/comments", requireAuth)
   .use("/:id/comments/*", requireAuth)
   .post("/:id/like", rateLimit("LIKE_LIMITER"), async (c) => {
