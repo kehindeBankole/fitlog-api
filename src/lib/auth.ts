@@ -6,6 +6,8 @@ import { getUserById } from "./users";
 
 /** Requires `Authorization: Bearer <session token>` for a user that still exists; sets `userId`. */
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  // Two routers share /outfits; don't verify (and query D1) twice for one request.
+  if (c.get("userId")) return next();
   const header = c.req.header("Authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   if (!match) throw unauthorized("Missing bearer token");

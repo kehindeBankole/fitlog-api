@@ -1,5 +1,6 @@
 import type { AppContext } from "../types";
 import { itemsForOutfits, toItemJson, type ItemJson, type ItemRow } from "./items";
+import { paginate } from "./cursor";
 import { maybeSignedUrl } from "./storage";
 
 export type OutfitRow = {
@@ -62,30 +63,13 @@ export async function outfitsToJson(c: AppContext, rows: OutfitRow[]): Promise<O
 
 export const outfitToJson = async (c: AppContext, row: OutfitRow) => (await outfitsToJson(c, [row]))[0]!;
 
-// Pagination cursor: opaque base64 of the last row's sort key (worn_on, created_at, id).
-type Cursor = { w: string; c: string; i: string };
-
-export const encodeCursor = (r: OutfitRow) => btoa(JSON.stringify({ w: r.worn_on, c: r.created_at, i: r.id } satisfies Cursor));
-
-export function decodeCursor(s: string): Cursor | null {
-  try {
-    const v = JSON.parse(atob(s));
-    return typeof v?.w === "string" && typeof v?.c === "string" && typeof v?.i === "string" ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/** My outfits, newest first (by date worn, then creation time). */
-export async function listOutfits(db: D1Database, userId: string, limit: number, after: Cursor | null) {
+/** My outfits, newest first (by date worn, then creation time). `after` is a decoded cursor. */
+export async function listOutfits(db: D1Database, userId: string, limit: number, after: string[] | null) {
   const base = "SELECT * FROM outfits WHERE user_id = ?";
   const order = "ORDER BY worn_on DESC, created_at DESC, id DESC LIMIT ?";
   const stmt = after
-    ? db
-        .prepare(`${base} AND (worn_on, created_at, id) < (?, ?, ?) ${order}`)
-        .bind(userId, after.w, after.c, after.i, limit + 1)
+    ? db.prepare(`${base} AND (worn_on, created_at, id) < (?, ?, ?) ${order}`).bind(userId, ...after, limit + 1)
     : db.prepare(`${base} ${order}`).bind(userId, limit + 1);
   const { results } = await stmt.all<OutfitRow>();
-  const page = results.slice(0, limit);
-  return { rows: page, nextCursor: results.length > limit ? encodeCursor(page[page.length - 1]!) : null };
+  return paginate(results, limit, (r) => [r.worn_on, r.created_at, r.id]);
 }

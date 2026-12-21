@@ -3,7 +3,8 @@ import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { ApiError, badRequest, notFound } from "../lib/errors";
 import { ownedItemIds } from "../lib/items";
-import { decodeCursor, getOutfit, listOutfits, outfitsToJson, outfitToJson, type OutfitRow } from "../lib/outfits";
+import { decodeCursor } from "../lib/cursor";
+import { getOutfit, listOutfits, outfitsToJson, outfitToJson, type OutfitRow } from "../lib/outfits";
 import { assertOwnedKeys, idParam, objectKey } from "../lib/params";
 import { deleteObjects } from "../lib/storage";
 import { parseJson, parseQuery } from "../lib/validation";
@@ -70,10 +71,10 @@ export const outfits = new Hono<AppEnv>()
   .use(requireAuth)
   .get("/", async (c) => {
     const query = parseQuery(c, listQuery);
-    const cursor = query.cursor ? decodeCursor(query.cursor) : null;
+    const cursor = query.cursor ? decodeCursor(query.cursor, 3) : null;
     if (query.cursor && !cursor) throw badRequest("Invalid cursor");
-    const { rows, nextCursor } = await listOutfits(c.env.DB, c.get("userId"), query.limit, cursor);
-    return c.json({ outfits: await outfitsToJson(c, rows), nextCursor });
+    const { page, nextCursor } = await listOutfits(c.env.DB, c.get("userId"), query.limit, cursor);
+    return c.json({ outfits: await outfitsToJson(c, page), nextCursor });
   })
   .post("/", async (c) => {
     const userId = c.get("userId");

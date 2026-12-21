@@ -2,11 +2,14 @@ import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { sweepOrphanedUserObjects } from "./lib/sweep";
 import { auth } from "./routes/auth";
+import { engagement } from "./routes/engagement";
+import { feed } from "./routes/feed";
 import { health } from "./routes/health";
 import { items } from "./routes/items";
 import { me } from "./routes/me";
 import { outfits } from "./routes/outfits";
 import { uploads } from "./routes/uploads";
+import { users } from "./routes/users";
 import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -19,7 +22,10 @@ app.route("/auth", auth);
 app.route("/me", me);
 app.route("/uploads", uploads); // POST is authenticated; dev PUT/GET use signed URLs
 app.route("/outfits", outfits);
+app.route("/outfits", engagement); // likes + comments: public outfits too, not owner only
 app.route("/items", items);
+app.route("/users", users);
+app.route("/feed", feed);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

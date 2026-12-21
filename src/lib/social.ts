@@ -1,0 +1,52 @@
+import type { AppContext } from "../types";
+import { maybeSignedUrl } from "./storage";
+import { toUserJson, type UserJson, type UserRow } from "./users";
+import type { OutfitRow } from "./outfits";
+
+const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(",");
+
+/** An outfit is visible to its owner, and to everyone once it is public. */
+export const canView = (outfit: OutfitRow, viewerId: string) => outfit.user_id === viewerId || outfit.is_public === 1;
+
+/** Users by id, as JSON with signed avatar URLs. */
+export async function usersJsonById(c: AppContext, ids: string[]): Promise<Map<string, UserJson>> {
+  const unique = [...new Set(ids)];
+  const map = new Map<string, UserJson>();
+  if (!unique.length) return map;
+  const { results } = await c.env.DB.prepare(`SELECT * FROM users WHERE id IN (${placeholders(unique.length)})`)
+    .bind(...unique)
+    .all<UserRow>();
+  await Promise.all(results.map(async (u) => map.set(u.id, toUserJson(u, await maybeSignedUrl(c, u.avatar_key)))));
+  return map;
+}
+
+export type Engagement = { likeCount: number; commentCount: number; likedByMe: boolean };
+
+/** Like/comment counts and whether the viewer liked each outfit, in three queries. */
+export async function engagementFor(db: D1Database, outfitIds: string[], viewerId: string): Promise<Map<string, Engagement>> {
+  const map = new Map<string, Engagement>(outfitIds.map((id) => [id, { likeCount: 0, commentCount: 0, likedByMe: false }]));
+  if (!outfitIds.length) return map;
+  const ph = placeholders(outfitIds.length);
+  const [likes, comments, mine] = await db.batch<{ outfit_id: string; n?: number }>([
+    db.prepare(`SELECT outfit_id, COUNT(*) AS n FROM likes WHERE outfit_id IN (${ph}) GROUP BY outfit_id`).bind(...outfitIds),
+    db.prepare(`SELECT outfit_id, COUNT(*) AS n FROM comments WHERE outfit_id IN (${ph}) GROUP BY outfit_id`).bind(...outfitIds),
+    db.prepare(`SELECT outfit_id FROM likes WHERE user_id = ? AND outfit_id IN (${ph})`).bind(viewerId, ...outfitIds),
+  ]);
+  for (const r of likes!.results) map.get(r.outfit_id)!.likeCount = r.n!;
+  for (const r of comments!.results) map.get(r.outfit_id)!.commentCount = r.n!;
+  for (const r of mine!.results) map.get(r.outfit_id)!.likedByMe = true;
+  return map;
+}
+
+export async function followCounts(db: D1Database, userId: string, viewerId: string) {
+  const row = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
+         (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
+         EXISTS (SELECT 1 FROM follows WHERE follower_id = ?2 AND followee_id = ?1) AS is_following`,
+    )
+    .bind(userId, viewerId)
+    .first<{ followers: number; following: number; is_following: number }>();
+  return { followerCount: row!.followers, followingCount: row!.following, isFollowing: row!.is_following === 1 };
+}
