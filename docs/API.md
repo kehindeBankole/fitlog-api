@@ -1,0 +1,354 @@
+# Fitlog API v1
+
+The contract the iOS app codes against. Source: `src/routes/*`. Tests: `test/*`.
+
+## Run it locally
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars        # sets ENVIRONMENT=development and a dev SESSION_SECRET
+npx wrangler d1 migrations apply DB --local
+npm run dev                            # http://localhost:8787
+```
+
+- Everything is local: D1 and R2 are simulated under `.wrangler/state`. Nothing is deployed.
+- From the iOS Simulator, `http://localhost:8787` reaches the Mac. From a real device, run `npm run dev -- --ip 0.0.0.0` and use the Mac's LAN IP. Local HTTP needs an ATS exception in the debug build.
+- `npm test` runs the test suite. `npm run typecheck` checks types.
+
+## Conventions
+
+- JSON keys are camelCase. Every request with a body sends `Content-Type: application/json`.
+- Ids are UUID strings (lowercase). Timestamps (`createdAt`, `expiresAt`) are ISO-8601 UTC, e.g. `"2026-12-21T10:16:29.079Z"`. `wornOn` is a calendar date, `YYYY-MM-DD`.
+- Optional fields are always present in responses, as `null` when empty.
+- Image fields (`photoUrl`, `cutoutUrl`, `imageUrl`, `avatarUrl`) are **short-lived signed URLs** (about 1 hour). Do not store them. Store the outfit/item id and refetch to get fresh URLs. Cache downloaded image bytes locally by id.
+- Authenticated routes need `Authorization: Bearer <token>`. All routes except `/health`, `/auth/*` and the dev upload URLs are authenticated.
+
+### Errors
+
+Every error is JSON with an `error` string. Validation errors also include `details`.
+
+```json
+{ "error": "Invalid request body", "details": [{ "path": "wornOn", "message": "Invalid ISO date" }] }
+```
+
+| Status | When |
+|---|---|
+| 400 | Body is not JSON, fails validation, references an unknown item, or uses an upload key that is not yours |
+| 401 | Missing, invalid or expired session token, or invalid Apple identity token. Sign in again. |
+| 403 | Dev upload URL has a bad or expired signature |
+| 404 | Route does not exist, or the outfit/item does not exist **or belongs to someone else** |
+| 409 | Handle already taken, or a client-supplied id is already used by another user |
+| 413 / 411 | Dev upload too large (20 MB) / missing `Content-Length` |
+| 500 | Server error |
+| 502 | Could not reach Apple to verify the token |
+
+## Objects
+
+### User
+
+```json
+{
+  "id": "1657ff0c-efaf-4210-acc1-b8b5aa9e7b28",
+  "handle": "ada",
+  "displayName": "Ada",
+  "avatarUrl": null,
+  "createdAt": "2026-12-21T10:14:34.749Z"
+}
+```
+
+### Item
+
+`category` is one of `top`, `bottom`, `outerwear`, `shoes`, `bag`, `accessory`.
+
+```json
+{
+  "id": "7b578100-1136-4fec-8c2f-1166eab649e7",
+  "name": "Black tee",
+  "category": "top",
+  "colour": "black",
+  "brand": null,
+  "imageUrl": "https://…signed…"
+}
+```
+
+### Outfit
+
+```json
+{
+  "id": "e9ea60e6-a93d-48b4-ab50-6aac8d941551",
+  "wornOn": "2026-12-21",
+  "photoUrl": "https://…signed…",
+  "cutoutUrl": "https://…signed…",
+  "tempC": 7.5,
+  "conditions": "cloudy",
+  "activity": "work",
+  "note": null,
+  "isPublic": false,
+  "createdAt": "2026-12-21T10:16:29.079Z",
+  "items": [ /* Item */ ]
+}
+```
+
+## Endpoints
+
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/health` | no |
+| POST | `/auth/apple` | no |
+| POST | `/auth/dev` | no, development only |
+| GET | `/me` | yes |
+| POST | `/uploads` | yes |
+| GET | `/outfits` | yes |
+| POST | `/outfits` | yes |
+| GET / PATCH / DELETE | `/outfits/:id` | yes, owner only |
+| POST | `/outfits/:id/items` | yes, owner only |
+| DELETE | `/outfits/:id/items/:itemId` | yes, owner only |
+| GET / POST | `/items` | yes |
+| GET / PATCH / DELETE | `/items/:id` | yes, owner only |
+
+Feed, likes, comments and follows (PRD P1) are not built yet.
+
+---
+
+### GET /health
+
+`200` → `{ "ok": true }`
+
+---
+
+### POST /auth/apple
+
+Exchange a Sign in with Apple identity token for a Fitlog session. The token's `aud` must be the bundle id `com.kehinde.fitlog`.
+
+Apple sends the user's name only on the first sign-in, so pass it as `displayName` when you have it. `handle` is optional: without it, a new user gets `user_xxxxxxxxxx`. Both are ignored for an existing user.
+
+Request:
+
+```json
+{
+  "identityToken": "eyJraWQiOiJXNldjT0tCIiwiYWxnIjoiUlMyNTYifQ…",
+  "displayName": "Ada",
+  "handle": "ada"
+}
+```
+
+`handle`: 3 to 30 characters, `a-z 0-9 _ .`, lowercased by the server.
+
+Response `201` (new user) or `200` (existing user):
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…",
+  "expiresAt": "2027-01-20T10:14:34.000Z",
+  "user": { "id": "…", "handle": "ada", "displayName": "Ada", "avatarUrl": null, "createdAt": "…" }
+}
+```
+
+Errors: `401` invalid/expired Apple token, `409` handle taken, `502` Apple keys unreachable.
+
+Sessions last 30 days. There is no refresh endpoint: on any `401`, sign in again.
+
+---
+
+### POST /auth/dev  (development only)
+
+Sign in by handle without Apple. Creates the user on first call. Returns `404` unless the server runs with `ENVIRONMENT=development` (the local default from `.dev.vars`). Never ship code that depends on it.
+
+Request:
+
+```json
+{ "handle": "ada_dev", "displayName": "K" }
+```
+
+Response: same shape as `/auth/apple` (`201` new, `200` existing).
+
+```sh
+curl -s -X POST localhost:8787/auth/dev -H 'content-type: application/json' -d '{"handle":"ada_dev"}'
+```
+
+---
+
+### GET /me
+
+Response `200`: a User.
+
+---
+
+### POST /uploads
+
+Get upload slots for one outfit's photo and cutout, plus optional item-crop slots. Upload the bytes straight to each `uploadUrl`, then send the `key`s to `POST /outfits` or `POST /items`.
+
+Request (body optional; default `itemImages: 0`, max 20):
+
+```json
+{ "itemImages": 2 }
+```
+
+Response `201`:
+
+```json
+{
+  "photo":  { "key": "users/<userId>/<uuid>-photo.jpg",  "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg" },
+  "cutout": { "key": "users/<userId>/<uuid>-cutout.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" },
+  "itemImages": [
+    { "key": "users/<userId>/<uuid>-item0.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" },
+    { "key": "users/<userId>/<uuid>-item1.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" }
+  ],
+  "expiresAt": "2026-12-21T10:31:28.000Z"
+}
+```
+
+Upload each file:
+
+```
+PUT <uploadUrl>
+Content-Type: <contentType>
+Content-Length: <bytes>
+
+<raw image bytes>
+```
+
+- `200` means stored. Upload URLs expire after 15 minutes: ask for new slots if one expires.
+- Do not add an `Authorization` header to the upload request. The URL carries its own signature.
+- Photo is JPEG; cutout and item crops are PNG (they need transparency).
+- In production the URLs point at R2 directly. In local dev (no R2 keys) they point at this Worker (`/uploads/<key>?expires=…&sig=…`). The client code is the same.
+- Keys can only be used by the user who requested them (`400 Unknown upload key` otherwise). Unused slots cost nothing.
+
+---
+
+### GET /outfits
+
+My outfits, newest first (by `wornOn`, then `createdAt`).
+
+Query: `limit` 1 to 100 (default 50), `cursor` from the previous page.
+
+Response `200`:
+
+```json
+{ "outfits": [ /* Outfit */ ], "nextCursor": "eyJ3Ijoi…" }
+```
+
+`nextCursor` is `null` on the last page. Next page: `GET /outfits?limit=50&cursor=<nextCursor>` (URL-encode the cursor).
+
+---
+
+### POST /outfits
+
+Request (only `wornOn` is required):
+
+```json
+{
+  "id": "e9ea60e6-a93d-48b4-ab50-6aac8d941551",
+  "wornOn": "2026-12-21",
+  "photoKey": "users/<userId>/<uuid>-photo.jpg",
+  "cutoutKey": "users/<userId>/<uuid>-cutout.png",
+  "tempC": 7.5,
+  "conditions": "cloudy",
+  "activity": "work",
+  "note": "First cold day",
+  "isPublic": false,
+  "itemIds": ["7b578100-1136-4fec-8c2f-1166eab649e7"]
+}
+```
+
+| Field | Rules |
+|---|---|
+| `id` | Optional UUID. Send the SwiftData model's id so offline-created outfits sync once: repeating the POST with the same id returns the existing outfit with `200`. |
+| `wornOn` | Required, real date `YYYY-MM-DD` |
+| `photoKey`, `cutoutKey` | Optional, from `POST /uploads` |
+| `tempC` | Optional number, -90 to 70 |
+| `conditions`, `activity` | Optional strings, max 60 |
+| `note` | Optional string, max 1000 |
+| `isPublic` | Optional, default `false` |
+| `itemIds` | Optional, up to 50 of **your** item ids. Unknown ids → `400`, nothing is saved. |
+
+Response `201`: the Outfit (with `items`). `200` if `id` already existed for you. `409` if `id` belongs to someone else.
+
+---
+
+### GET /outfits/:id
+
+Response `200`: the Outfit. `404` if it does not exist or is not yours (including other users' public outfits, until the feed ships).
+
+---
+
+### PATCH /outfits/:id
+
+Send only the fields to change. Same rules as `POST /outfits`, without `id` and `itemIds`. Send `null` to clear an optional field. An empty body is `400`.
+
+```json
+{ "note": "cosy", "isPublic": true }
+```
+
+Response `200`: the updated Outfit. Replacing `photoKey`/`cutoutKey` deletes the old image.
+
+---
+
+### DELETE /outfits/:id
+
+Response `204`, no body. Deletes the outfit and its photo and cutout. Linked closet items stay.
+
+---
+
+### POST /outfits/:id/items
+
+Link closet items to an outfit. Already-linked items are ignored.
+
+```json
+{ "itemIds": ["7b578100-1136-4fec-8c2f-1166eab649e7"] }
+```
+
+Response `200`: the Outfit with its updated `items`. Unknown or other users' item ids → `400`, nothing linked.
+
+### DELETE /outfits/:id/items/:itemId
+
+Unlink one item (the item stays in the closet). Response `200`: the Outfit.
+
+---
+
+### GET /items
+
+My closet items, sorted by category then name. Optional query `category=top|bottom|outerwear|shoes|bag|accessory`.
+
+Response `200`:
+
+```json
+{ "items": [ /* Item */ ] }
+```
+
+### POST /items
+
+```json
+{
+  "id": "7b578100-1136-4fec-8c2f-1166eab649e7",
+  "name": "Black tee",
+  "category": "top",
+  "colour": "black",
+  "brand": "Uniqlo",
+  "imageKey": "users/<userId>/<uuid>-item0.png"
+}
+```
+
+`name` (1 to 80) and `category` are required. `colour` max 40, `brand` max 80. `id` works like outfits: optional UUID, idempotent retry returns `200`.
+
+Response `201`: the Item.
+
+To reuse an item across outfits (PRD "same item, one closet entry"), create it once, then link its id to each outfit.
+
+### GET /items/:id
+
+Response `200`: the Item. `404` if not yours.
+
+### PATCH /items/:id
+
+Rename, recategorise or change the crop. Partial, like outfits.
+
+```json
+{ "name": "Charcoal tee", "category": "top" }
+```
+
+Response `200`: the updated Item.
+
+### DELETE /items/:id
+
+Response `204`. Removes the item from every outfit it was linked to, and deletes its crop image.
