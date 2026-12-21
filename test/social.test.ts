@@ -174,6 +174,10 @@ describe("comments", () => {
     expect(Object.keys(created.json).sort()).toEqual(["author", "body", "createdAt", "id", "outfitId"]);
     const c2 = (await api("POST", `/outfits/${o.id}/comments`, { token: b.token, body: { body: "same" } })).json;
     const c3 = (await api("POST", `/outfits/${o.id}/comments`, { token: owner.token, body: { body: "thanks!" } })).json;
+    // Pin times: comments posted in the same millisecond would otherwise tie and sort by random id.
+    for (const [i, id] of [created.json.id, c2.id, c3.id].entries()) {
+      await env.DB.prepare("UPDATE comments SET created_at = ? WHERE id = ?").bind(`2026-12-21T10:00:0${i}.000Z`, id).run();
+    }
 
     const p1 = await api("GET", `/outfits/${o.id}/comments?limit=2`, { token: b.token });
     expect(p1.json.comments.map((c: Json) => c.id)).toEqual([created.json.id, c2.id]);
@@ -197,5 +201,35 @@ describe("comments", () => {
     expect((await api("GET", `/outfits/${priv.id}/comments`, { token: other.token })).status).toBe(404);
     expect((await api("POST", `/outfits/${priv.id}/comments`, { token: other.token, body: { body: "hi" } })).status).toBe(404);
     expect((await api("GET", `/outfits/${priv.id}/comments`, { token: owner.token })).status).toBe(200);
+  });
+});
+
+describe("GET /users/:id/outfits", () => {
+  it("shows another user's public outfits only, and all of mine for me", async () => {
+    const owner = await signIn("profowner");
+    const viewer = await signIn("profviewer");
+    const pub1 = await post(owner, "2026-12-03", true);
+    const priv = await post(owner, "2026-12-02", false);
+    const pub2 = await post(owner, "2026-12-01", true);
+
+    const theirs = await api("GET", `/users/${owner.user.id}/outfits`, { token: viewer.token });
+    expect(theirs.status).toBe(200);
+    expect(theirs.json.outfits.map((o: Json) => o.id)).toEqual([pub1.id, pub2.id]);
+    expect(theirs.json.nextCursor).toBeNull();
+
+    const mine = await api("GET", `/users/${owner.user.id}/outfits`, { token: owner.token });
+    expect(mine.json.outfits.map((o: Json) => o.id)).toEqual([pub1.id, priv.id, pub2.id]);
+  });
+
+  it("paginates, validates and 404s unknown users", async () => {
+    const owner = await signIn("profpager");
+    const viewer = await signIn("profpview");
+    for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) await post(owner, d, true);
+    const p1 = await api("GET", `/users/${owner.user.id}/outfits?limit=2`, { token: viewer.token });
+    expect(p1.json.outfits.map((o: Json) => o.wornOn)).toEqual(["2026-12-03", "2026-12-02"]);
+    const p2 = await api("GET", `/users/${owner.user.id}/outfits?limit=2&cursor=${encodeURIComponent(p1.json.nextCursor)}`, { token: viewer.token });
+    expect(p2.json).toMatchObject({ outfits: [{ wornOn: "2026-12-01" }], nextCursor: null });
+    expect((await api("GET", `/users/${owner.user.id}/outfits?cursor=bad`, { token: viewer.token })).status).toBe(400);
+    expect((await api("GET", `/users/${crypto.randomUUID()}/outfits`, { token: viewer.token })).status).toBe(404);
   });
 });

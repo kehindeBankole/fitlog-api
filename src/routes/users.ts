@@ -1,13 +1,20 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
+import { decodeCursor } from "../lib/cursor";
 import { badRequest, notFound } from "../lib/errors";
+import { listOutfits, outfitsToJson } from "../lib/outfits";
 import { idParam } from "../lib/params";
 import { followCounts } from "../lib/social";
 import { maybeSignedUrl } from "../lib/storage";
 import { getUserByHandle, getUserById, HANDLE_PATTERN, toUserJson, type UserRow } from "../lib/users";
 import { parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
+
+const outfitsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().optional(),
+});
 
 const lookupQuery = z.object({ handle: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "Invalid handle") });
 
@@ -35,6 +42,16 @@ export const users = new Hono<AppEnv>()
     return c.json(await profile(c, user));
   })
   .get("/:id", async (c) => c.json(await profile(c, await targetUser(c))))
+  // Profile grid: someone else's public outfits, or all of mine when :id is me.
+  .get("/:id/outfits", async (c) => {
+    const target = await targetUser(c);
+    const q = parseQuery(c, outfitsQuery);
+    const after = q.cursor ? decodeCursor(q.cursor, 3) : null;
+    if (q.cursor && !after) throw badRequest("Invalid cursor");
+    const isMe = target.id === c.get("userId");
+    const { page, nextCursor } = await listOutfits(c.env.DB, target.id, q.limit, after, !isMe);
+    return c.json({ outfits: await outfitsToJson(c, page), nextCursor });
+  })
   .post("/:id/follow", async (c) => {
     const target = await targetUser(c);
     const me = c.get("userId");

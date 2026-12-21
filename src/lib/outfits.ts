@@ -65,9 +65,12 @@ export async function outfitsToJson(c: AppContext, rows: OutfitRow[]): Promise<O
 
 export const outfitToJson = async (c: AppContext, row: OutfitRow) => (await outfitsToJson(c, [row]))[0]!;
 
-/** My outfits, newest first (by date worn, then creation time). `after` is a decoded cursor. */
-export async function listOutfits(db: D1Database, userId: string, limit: number, after: string[] | null) {
-  const base = "SELECT * FROM outfits WHERE user_id = ?";
+/**
+ * A user's outfits, newest first (by date worn, then creation time). `after` is a decoded cursor.
+ * `publicOnly` for someone else's profile.
+ */
+export async function listOutfits(db: D1Database, userId: string, limit: number, after: string[] | null, publicOnly = false) {
+  const base = `SELECT * FROM outfits WHERE user_id = ?${publicOnly ? " AND is_public = 1" : ""}`;
   const order = "ORDER BY worn_on DESC, created_at DESC, id DESC LIMIT ?";
   const stmt = after
     ? db.prepare(`${base} AND (worn_on, created_at, id) < (?, ?, ?) ${order}`).bind(userId, ...after, limit + 1)
