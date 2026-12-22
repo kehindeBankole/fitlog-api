@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { deleteStaleCodes } from "./lib/email-codes";
+import { privacyPolicyHtml, termsHtml } from "./lib/legal";
 import { sweepOrphanedUserObjects, sweepUnattachedObjects } from "./lib/sweep";
 import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
@@ -19,6 +20,20 @@ const app = new Hono<AppEnv>();
 
 // Public routes
 app.route("/health", health);
+
+// Public legal pages (no auth), linked from the App Store listing and the app.
+const legalPage = (html: string) =>
+  new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+app.get("/privacy", () => legalPage(privacyPolicyHtml()));
+app.get("/terms", () => legalPage(termsHtml()));
 app.route("/auth", auth);
 
 // Authenticated routes: each router applies requireAuth itself.
