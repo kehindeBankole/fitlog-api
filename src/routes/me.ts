@@ -6,7 +6,8 @@ import { decodeCursor, paginate } from "../lib/cursor";
 import { badRequest, notFound } from "../lib/errors";
 import type { OutfitRow } from "../lib/outfits";
 import { feedEntries } from "../lib/social";
-import { deletePrefix, maybeSignedUrl, userKeyPrefix } from "../lib/storage";
+import { objectKey } from "../lib/params";
+import { deleteObjects, deletePrefix, isAvatarKey, maybeSignedUrl, userKeyPrefix } from "../lib/storage";
 import { deleteUserRows, getUserById, HANDLE_PATTERN, toMeJson, updateUserProfile } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
@@ -22,8 +23,13 @@ const profileChanges = z
       .nullable()
       .optional()
       .transform((v) => (v === "" ? null : v)),
+    // A key from POST /uploads/avatar, already uploaded; null removes the photo.
+    avatarKey: objectKey.nullable().optional(),
   })
-  .refine((b) => b.handle !== undefined || b.displayName !== undefined, "Send handle and/or displayName");
+  .refine(
+    (b) => b.handle !== undefined || b.displayName !== undefined || b.avatarKey !== undefined,
+    "Send handle, displayName and/or avatarKey",
+  );
 
 /** "revoked", "failed", or why it was skipped. */
 async function revokeApple(env: Env, userId: string): Promise<string> {
@@ -70,9 +76,23 @@ export const me = new Hono<AppEnv>()
   .patch("/", async (c) => {
     const userId = c.get("userId");
     const changes = await parseJson(c, profileChanges);
+    if (changes.avatarKey) {
+      const unknown = !isAvatarKey(userId, changes.avatarKey) || !(await c.env.BUCKET.head(changes.avatarKey));
+      if (unknown) throw badRequest("Invalid request body", [{ path: "avatarKey", message: "Upload the photo to an avatar slot first" }]);
+    }
+    const before = await getUserById(c.env.DB, userId);
+    if (!before) throw notFound("User not found");
     await updateUserProfile(c.env.DB, userId, changes);
     const user = await getUserById(c.env.DB, userId);
     if (!user) throw notFound("User not found");
+    // The replaced or removed photo. Best effort: a leftover object is only storage, never shown.
+    if (before.avatar_key && before.avatar_key !== user.avatar_key) {
+      try {
+        await deleteObjects(c.env, [before.avatar_key]);
+      } catch (err) {
+        console.warn(JSON.stringify({ msg: "old avatar not deleted", key: before.avatar_key, error: String(err) }));
+      }
+    }
     return c.json(toMeJson(user, await maybeSignedUrl(c, user.avatar_key)));
   })
   // Account deletion (PRD §9): revoke Sign in with Apple, then every R2 object under users/<id>/, then every row.

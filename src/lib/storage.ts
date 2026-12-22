@@ -28,6 +28,8 @@ export const isOwnedKey = (userId: string, key: string) =>
   key.startsWith(userKeyPrefix(userId)) && !key.includes("..");
 export const newObjectKey = (userId: string, name: string, ext: "jpg" | "png") =>
   `${userKeyPrefix(userId)}${crypto.randomUUID()}-${name}.${ext}`;
+/** Keys from POST /uploads/avatar. Only these may become an avatar, so replacing one never deletes an outfit photo. */
+export const isAvatarKey = (userId: string, key: string) => isOwnedKey(userId, key) && key.endsWith("-avatar.jpg");
 
 async function presignR2(env: Env, method: Method, key: string, ttl: number): Promise<string> {
   const client = new AwsClient({

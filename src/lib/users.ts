@@ -81,11 +81,14 @@ export const getUserByEmail = (db: D1Database, email: string) =>
 export const setAppleRefreshToken = (db: D1Database, id: string, sealed: string | null) =>
   db.prepare("UPDATE users SET apple_refresh_token = ? WHERE id = ?").bind(sealed, id).run();
 
-/** Changes the handle and/or display name. `displayName: null` clears it. Throws 409 if the handle is taken. */
+/**
+ * Changes the handle, display name and/or avatar key. `null` clears a display name or avatar.
+ * Throws 409 if the handle is taken.
+ */
 export async function updateUserProfile(
   db: D1Database,
   id: string,
-  changes: { handle?: string; displayName?: string | null },
+  changes: { handle?: string; displayName?: string | null; avatarKey?: string | null },
 ): Promise<void> {
   const sets: string[] = [];
   const values: (string | null)[] = [];
@@ -96,6 +99,10 @@ export async function updateUserProfile(
   if (changes.displayName !== undefined) {
     sets.push("display_name = ?");
     values.push(changes.displayName);
+  }
+  if (changes.avatarKey !== undefined) {
+    sets.push("avatar_key = ?");
+    values.push(changes.avatarKey);
   }
   if (sets.length === 0) return;
   try {

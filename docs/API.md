@@ -290,15 +290,15 @@ Response `200`: a Me (your User plus `email`).
 
 ### PATCH /me
 
-Change your handle and/or display name (the handle picker and profile edit). Send at least one field; fields you leave out are not changed.
+Change your handle, display name and/or profile photo (the handle picker and profile edit). Send at least one field; fields you leave out are not changed.
 
 ```json
-{ "handle": "ada", "displayName": "Ada L." }
+{ "handle": "ada", "displayName": "Ada L.", "avatarKey": "users/…/…-avatar.jpg" }
 ```
 
-`handle`: same rule as sign-in (3 to 30 of `a-z 0-9 _ .`, trimmed and lowercased). Keeping your own handle is fine. `displayName`: up to 80 characters; `null` or `""` clears it.
+`handle`: same rule as sign-in (3 to 30 of `a-z 0-9 _ .`, trimmed and lowercased). Keeping your own handle is fine. `displayName`: up to 80 characters; `null` or `""` clears it. `avatarKey`: a key from `POST /uploads/avatar` that you have already uploaded; `null` removes the photo. The previous photo is deleted from storage when you replace or remove it. Every User then shows it as `avatarUrl` (a signed URL, valid 1 hour; don't cache it longer).
 
-Response `200`: the updated Me. Errors: `400` invalid field or empty body, `409` `{ "error": "That handle is taken." }`.
+Response `200`: the updated Me. Errors: `400` invalid field or empty body, or `avatarKey` that isn't your uploaded avatar (`details[0].path` is `avatarKey`), `409` `{ "error": "That handle is taken." }`.
 
 ### DELETE /me
 
@@ -355,6 +355,19 @@ Content-Length: <bytes>
 - Photo is JPEG; cutout and item crops are PNG (they need transparency).
 - In production the URLs point at R2 directly. In local dev (no R2 keys) they point at this Worker (`/uploads/<key>?expires=…&sig=…`). The client code is the same.
 - Keys can only be used by the user who requested them (`400 Unknown upload key` otherwise). Unused slots cost nothing.
+
+### POST /uploads/avatar
+
+A slot for a profile photo. No body. Response `201`:
+
+```json
+{
+  "avatar": { "key": "users/…/…-avatar.jpg", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg" },
+  "expiresAt": "2026-12-22T12:15:00.000Z"
+}
+```
+
+PUT the JPEG to `uploadUrl` as above (a square crop around 512 px is plenty), then `PATCH /me { "avatarKey": key }`. Only avatar keys are accepted there, so an outfit photo can't become (and later be deleted as) an avatar.
 
 ---
 

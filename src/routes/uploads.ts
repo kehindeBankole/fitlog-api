@@ -47,6 +47,12 @@ export const uploads = new Hono<AppEnv>()
     const expiresAt = new Date(Date.now() + PUT_URL_TTL_SECONDS * 1000).toISOString();
     return c.json({ photo, cutout, itemImages: items, expiresAt }, 201);
   })
+  // One slot for a profile photo (JPEG). PUT the image, then PATCH /me { avatarKey }.
+  .post("/avatar", requireAuth, async (c) => {
+    const avatar = await slot(c, "avatar", "jpg");
+    const expiresAt = new Date(Date.now() + PUT_URL_TTL_SECONDS * 1000).toISOString();
+    return c.json({ avatar, expiresAt }, 201);
+  })
   // DEV ONLY fallback for presigned R2 URLs: signed by POST /uploads, backed by the BUCKET binding.
   .put("/*", async (c) => {
     const key = await requireDevSignature(c, "PUT");
