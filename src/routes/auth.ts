@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { containsBlockedWords, HANDLE_NOT_ALLOWED, isAllowedHandle, NAME_NOT_ALLOWED } from "../lib/content-filter";
 import { z } from "zod";
 import { AppleTokenError, nonceMatches, verifyAppleIdentityToken } from "../lib/apple";
 import { appleKeyConfig, exchangeAuthorizationCode, sealRefreshToken } from "../lib/apple-tokens";
@@ -13,7 +14,9 @@ import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
 
-const handle = z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars: a-z, 0-9, _ or .");
+const handleFormat = z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars: a-z, 0-9, _ or .");
+const handle = handleFormat.refine(isAllowedHandle, HANDLE_NOT_ALLOWED);
+const displayName = z.string().trim().min(1).max(80).refine((v) => !containsBlockedWords(v), NAME_NOT_ALLOWED);
 
 const appleBody = z.object({
   identityToken: z.string().min(1),
@@ -23,7 +26,7 @@ const appleBody = z.object({
   // DELETE /me can revoke the Apple sign-in. Optional; ignored until the Apple key is configured.
   authorizationCode: z.string().min(1).max(2048).optional(),
   // Apple only shares the user's name on the first sign-in, so the app forwards it.
-  displayName: z.string().trim().min(1).max(80).optional(),
+  displayName: displayName.optional(),
   handle: handle.optional(),
 });
 
@@ -37,13 +40,13 @@ const emailVerifyBody = z.object({
   code,
   // Required for a new account; ignored when the email already has one.
   handle: handle.optional(),
-  displayName: z.string().trim().min(1).max(80).optional(),
+  displayName: displayName.optional(),
 });
-const handleQuery = z.object({ handle });
+const handleQuery = z.object({ handle: handleFormat });
 
 const devBody = z.object({
   handle,
-  displayName: z.string().trim().min(1).max(80).optional(),
+  displayName: displayName.optional(),
 });
 
 /** Best effort: a failed exchange is logged and sign-in continues. The newest token replaces the old one. */
@@ -102,6 +105,8 @@ export const auth = new Hono<AppEnv>()
   // For the sign-up form while the user types. Same rules as PATCH /me; 400 if the format is invalid.
   .get("/handle-available", async (c) => {
     const q = parseQuery(c, handleQuery);
+    // A blocked word reads as "not available", with a reason the app can show.
+    if (!isAllowedHandle(q.handle)) return c.json({ available: false, reason: "notAllowed" });
     return c.json({ available: !(await getUserByHandle(c.env.DB, q.handle)) });
   })
   .post("/apple", async (c) => {

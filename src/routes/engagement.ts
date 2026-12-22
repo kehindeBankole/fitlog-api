@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { COMMENT_NOT_ALLOWED, containsBlockedWords } from "../lib/content-filter";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { decodeCursor, paginate } from "../lib/cursor";
@@ -13,7 +14,9 @@ import type { AppContext, AppEnv } from "../types";
 
 type CommentRow = { id: string; outfit_id: string; user_id: string; body: string; created_at: string; hidden_at?: string | null };
 
-const commentBody = z.object({ body: z.string().trim().min(1).max(500) });
+const commentBody = z.object({
+  body: z.string().trim().min(1).max(500).refine((v) => !containsBlockedWords(v), COMMENT_NOT_ALLOWED),
+});
 const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().optional(),

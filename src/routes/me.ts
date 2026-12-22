@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { containsBlockedWords, HANDLE_NOT_ALLOWED, isAllowedHandle, NAME_NOT_ALLOWED } from "../lib/content-filter";
 import { rateLimit } from "../lib/rate-limit";
 import { z } from "zod";
 import { appleKeyConfig, openRefreshToken, revokeRefreshToken } from "../lib/apple-tokens";
@@ -17,12 +18,13 @@ import type { AppEnv } from "../types";
 
 const profileChanges = z
   .object({
-    handle: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars: a-z, 0-9, _ or .").optional(),
+    handle: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars: a-z, 0-9, _ or .").refine(isAllowedHandle, HANDLE_NOT_ALLOWED).optional(),
     // null or "" clears the display name.
     displayName: z
       .string()
       .trim()
       .max(80)
+      .refine((v) => !containsBlockedWords(v), NAME_NOT_ALLOWED)
       .nullable()
       .optional()
       .transform((v) => (v === "" ? null : v)),
