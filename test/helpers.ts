@@ -30,8 +30,16 @@ export async function signIn(prefix = "user") {
   return { token: res.json.token as string, user: res.json.user as Json };
 }
 
-export async function uploadSlots(token: string, itemImages = 0) {
-  const res = await api("POST", "/uploads", { token, body: { itemImages } });
+/** Photo, cutout and `itemImages` item slots, each signed for `bytes` bytes. */
+export async function uploadSlots(token: string, itemImages = 0, bytes = 1) {
+  const body = { photoBytes: bytes, cutoutBytes: bytes, itemImageBytes: Array.from({ length: itemImages }, () => bytes) };
+  const res = await api("POST", "/uploads", { token, body });
   if (res.status !== 201) throw new Error(`uploads failed: ${res.status}`);
   return res.json;
+}
+
+/** PUTs to a slot's dev upload URL with its signed type; the body defaults to exactly its signed size. */
+export async function putSlot(slot: Json, body: string = "x".repeat(slot.contentLength)) {
+  const { exports } = await import("cloudflare:workers");
+  return exports.default.fetch(new Request(slot.uploadUrl, { method: "PUT", body, headers: { "Content-Type": slot.contentType } }));
 }

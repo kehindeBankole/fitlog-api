@@ -99,3 +99,29 @@ describe("rate limits", () => {
     expect(l.LIKE.keys).toEqual([]);
   });
 });
+
+describe("upload slot rate limit", () => {
+  it("shares UPLOAD_LIMITER between POST /uploads and /uploads/avatar, per user", async () => {
+    const { limiter, keys } = fakeLimiter(2);
+    const me = await signIn("uplimit");
+    const post = async (path: string, body: unknown) => {
+      const ctx = createExecutionContext();
+      const res = await worker.fetch(
+        new Request(`${BASE}${path}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${me.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        { ...env, UPLOAD_LIMITER: limiter },
+        ctx,
+      );
+      await waitOnExecutionContext(ctx);
+      return res.status;
+    };
+    expect(await post("/uploads", { photoBytes: 1 })).toBe(201);
+    expect(await post("/uploads/avatar", { bytes: 1 })).toBe(201);
+    expect(await post("/uploads", { photoBytes: 1 })).toBe(429);
+    expect(await post("/uploads/avatar", { bytes: 1 })).toBe(429);
+    expect(new Set(keys)).toEqual(new Set([me.user.id]));
+  });
+});

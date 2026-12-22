@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { api, signIn } from "./helpers";
+import { api, putSlot, signIn, type Json } from "./helpers";
 
 describe("input validation", async () => {
   const { token } = await signIn("validator");
@@ -59,10 +59,23 @@ describe("input validation", async () => {
   });
 
   it("validates POST /uploads", async () => {
-    expect((await api("POST", "/uploads", { token, body: { itemImages: 21 } })).status).toBe(400);
-    const res = await api("POST", "/uploads", { token });
+    const bad = [
+      undefined, // no body
+      {}, // no slots
+      { itemImageBytes: Array.from({ length: 21 }, () => 10) },
+      { photoBytes: 0 },
+      { photoBytes: 1.5 },
+      { cutoutBytes: 16 * 1024 * 1024 + 1 },
+      { itemImageBytes: [10, -1] },
+      { itemImages: 2 }, // the old shape, without sizes
+    ];
+    for (const body of bad) expect((await api("POST", "/uploads", { token, body })).status, JSON.stringify(body)).toBe(400);
+
+    const res = await api("POST", "/uploads", { token, body: { cutoutBytes: 16 * 1024 * 1024, itemImageBytes: [3, 4] } });
     expect(res.status).toBe(201);
-    expect(res.json.itemImages).toEqual([]);
+    expect(res.json).not.toHaveProperty("photo"); // only the slots asked for
+    expect(res.json.cutout).toMatchObject({ contentType: "image/png", contentLength: 16 * 1024 * 1024 });
+    expect(res.json.itemImages.map((s: Json) => s.contentLength)).toEqual([3, 4]);
   });
 
   it("returns JSON 404 for unknown routes", async () => {
@@ -74,7 +87,7 @@ describe("dev upload URLs", async () => {
   const { token } = await signIn("uploader");
 
   it("rejects tampered or unsigned upload URLs", async () => {
-    const slots = (await api("POST", "/uploads", { token })).json;
+    const slots = (await api("POST", "/uploads", { token, body: { photoBytes: 1 } })).json;
     const url = new URL(slots.photo.uploadUrl);
     url.searchParams.set("sig", "0".repeat(64));
     const { exports } = await import("cloudflare:workers");
@@ -83,5 +96,17 @@ describe("dev upload URLs", async () => {
     expect((await put(slots.photo.uploadUrl.split("?")[0])).status).toBe(403);
     // A PUT signature cannot be used to GET.
     expect((await exports.default.fetch(slots.photo.uploadUrl)).status).toBe(403);
+  });
+
+  it("accepts only the signed size and type, like R2's presigned URLs", async () => {
+    const { photo } = (await api("POST", "/uploads", { token, body: { photoBytes: 3 } })).json;
+    expect(photo).toMatchObject({ contentType: "image/jpeg", contentLength: 3 });
+    expect((await putSlot(photo, "four")).status).toBe(403); // bigger
+    expect((await putSlot(photo, "xy")).status).toBe(403); // smaller
+    expect((await putSlot({ ...photo, contentType: "image/png" }, "abc")).status).toBe(403); // other type
+    const forged = new URL(photo.uploadUrl);
+    forged.searchParams.set("bytes", "999"); // the size is part of the signature
+    expect((await putSlot({ ...photo, uploadUrl: forged.toString(), contentLength: 999 })).status).toBe(403);
+    expect((await putSlot(photo, "abc")).status).toBe(200);
   });
 });

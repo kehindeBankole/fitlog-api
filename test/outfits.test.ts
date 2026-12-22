@@ -1,13 +1,8 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, signIn, uploadSlots, type Json } from "./helpers";
+import { api, putSlot, signIn, uploadSlots, type Json } from "./helpers";
 
 type Session = Awaited<ReturnType<typeof signIn>>;
-
-async function putObject(url: string, body: string) {
-  const { exports } = await import("cloudflare:workers");
-  return exports.default.fetch(new Request(url, { method: "PUT", body, headers: { "Content-Type": "image/png" } }));
-}
 
 describe("outfit CRUD", () => {
   let alice: Session;
@@ -21,8 +16,8 @@ describe("outfit CRUD", () => {
   });
 
   it("creates, reads, lists, updates and deletes an outfit", async () => {
-    const slots = await uploadSlots(alice.token);
-    expect((await putObject(slots.cutout.uploadUrl, "cutout-bytes")).status).toBe(200);
+    const slots = await uploadSlots(alice.token, 0, "cutout-bytes".length);
+    expect((await putSlot(slots.cutout, "cutout-bytes")).status).toBe(200);
 
     const created = await api("POST", "/outfits", {
       token: alice.token,

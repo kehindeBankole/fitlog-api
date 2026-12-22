@@ -6,9 +6,9 @@ const put = (url: string, body = "jpeg") =>
   exports.default.fetch(new Request(url, { method: "PUT", body, headers: { "Content-Type": "image/jpeg" } }));
 
 async function uploadedAvatar(token: string): Promise<string> {
-  const res = await api("POST", "/uploads/avatar", { token });
+  const res = await api("POST", "/uploads/avatar", { token, body: { bytes: 4 } });
   expect(res.status).toBe(201);
-  expect(res.json.avatar).toMatchObject({ method: "PUT", contentType: "image/jpeg" });
+  expect(res.json.avatar).toMatchObject({ method: "PUT", contentType: "image/jpeg", contentLength: 4 });
   expect(res.json.avatar.key).toMatch(/-avatar\.jpg$/);
   expect((await put(res.json.avatar.uploadUrl)).status).toBe(200);
   return res.json.avatar.key;
@@ -62,16 +62,20 @@ describe("profile photo", () => {
     // Someone else's avatar.
     await rejected(await uploadedAvatar(other.token));
     // A slot that was never uploaded.
-    await rejected((await api("POST", "/uploads/avatar", { token: me.token })).json.avatar.key);
+    await rejected((await api("POST", "/uploads/avatar", { token: me.token, body: { bytes: 4 } })).json.avatar.key);
     // Your own outfit photo: replacing the avatar later would delete it.
-    const slots = await uploadSlots(me.token);
+    const slots = await uploadSlots(me.token, 0, 4);
     expect((await put(slots.photo.uploadUrl)).status).toBe(200);
     await rejected(slots.photo.key);
     expect((await api("GET", "/me", { token: me.token })).json.avatarUrl).toBeNull();
   });
 
-  it("requires a session for the upload slot", async () => {
+  it("requires a session and a size of at most 2 MiB", async () => {
     expect((await api("POST", "/uploads/avatar")).status).toBe(401);
+    const me = await signIn("avsize");
+    expect((await api("POST", "/uploads/avatar", { token: me.token })).status).toBe(400);
+    expect((await api("POST", "/uploads/avatar", { token: me.token, body: { bytes: 2 * 1024 * 1024 + 1 } })).status).toBe(400);
+    expect((await api("POST", "/uploads/avatar", { token: me.token, body: { bytes: 2 * 1024 * 1024 } })).status).toBe(201);
   });
 
   it("is deleted with the account", async () => {

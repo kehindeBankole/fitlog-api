@@ -34,7 +34,9 @@
     // Per IP on /auth/email/* and /auth/handle-available (src/lib/rate-limit.ts ipRateLimit).
     { "name": "AUTH_IP_LIMITER", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } },
     // Per user on POST /reports.
-    { "name": "REPORT_LIMITER", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } }
+    { "name": "REPORT_LIMITER", "namespace_id": "1005", "simple": { "limit": 10, "period": 60 } },
+    // POST /uploads and /uploads/avatar: one call covers an outfit or 20 item crops.
+    { "name": "UPLOAD_LIMITER", "namespace_id": "1006", "simple": { "limit": 20, "period": 60 } }
   ],
 
   // Daily 03:17 UTC: delete R2 objects of deleted accounts (src/lib/sweep.ts). Runs only once deployed;

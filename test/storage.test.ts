@@ -15,7 +15,7 @@ describe("R2 presigned URLs (production mode)", () => {
   };
   const app = new Hono<AppEnv>()
     .get("/get", async (c) => c.text(await signedUrl(c, "users/u1/a b-photo.jpg")))
-    .get("/put", async (c) => c.text(await uploadUrl(c, "users/u1/x-cutout.png")));
+    .get("/put", async (c) => c.text(await uploadUrl(c, "users/u1/x-cutout.png", { bytes: 1234, contentType: "image/png" })));
 
   it("signs GET and PUT URLs against the R2 S3 endpoint with SigV4 query auth", async () => {
     const get = new URL(await (await app.request("/get", {}, prodEnv)).text());
@@ -27,6 +27,9 @@ describe("R2 presigned URLs (production mode)", () => {
 
     const put = new URL(await (await app.request("/put", {}, prodEnv)).text());
     expect(put.searchParams.get("X-Amz-Expires")).toBe("900");
+    // R2 rejects a PUT whose Content-Length or Content-Type differs from the signed one.
+    expect(put.searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+    expect(get.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
   });
 
   it("fails closed in production without R2 credentials", async () => {

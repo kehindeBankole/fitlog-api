@@ -319,23 +319,28 @@ If the request fails (`500`), the account still exists, though some images may a
 
 ### POST /uploads
 
-Get upload slots for one outfit's photo and cutout, plus optional item-crop slots. Upload the bytes straight to each `uploadUrl`, then send the `key`s to `POST /outfits` or `POST /items`.
+Get upload slots for an outfit's photo and cutout and for item crops. Ask only for the slots you will fill. Each slot is signed for the exact size of its file, so send the byte count of each file. Upload the bytes straight to each `uploadUrl`, then send the `key`s to `POST /outfits` or `POST /items`.
 
-Request (body optional; default `itemImages: 0`, max 20):
+Request (all optional, at least one slot):
 
 ```json
-{ "itemImages": 2 }
+{ "photoBytes": 812345, "cutoutBytes": 1934521, "itemImageBytes": [204800, 198012] }
 ```
 
-Response `201`:
+- `photoBytes`, `cutoutBytes`: the exact size of the JPEG photo and of the PNG cutout, 1 byte to 16 MiB (16,777,216).
+- `itemImageBytes`: one exact size per PNG item crop, up to 20 entries, each 1 byte to 16 MiB.
+
+Errors: `400` no slots, a size that is missing, not a whole number or out of range, or more than 20 item crops. `429` above 20 calls a minute (shared with `POST /uploads/avatar`).
+
+Response `201`: only the slots you asked for (`photo` and `cutout` are left out when not requested; `itemImages` is always an array, in request order).
 
 ```json
 {
-  "photo":  { "key": "users/<userId>/<uuid>-photo.jpg",  "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg" },
-  "cutout": { "key": "users/<userId>/<uuid>-cutout.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" },
+  "photo":  { "key": "users/<userId>/<uuid>-photo.jpg",  "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg", "contentLength": 812345 },
+  "cutout": { "key": "users/<userId>/<uuid>-cutout.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png", "contentLength": 1934521 },
   "itemImages": [
-    { "key": "users/<userId>/<uuid>-item0.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" },
-    { "key": "users/<userId>/<uuid>-item1.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png" }
+    { "key": "users/<userId>/<uuid>-item0.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png", "contentLength": 204800 },
+    { "key": "users/<userId>/<uuid>-item1.png", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/png", "contentLength": 198012 }
   ],
   "expiresAt": "2026-12-21T10:31:28.000Z"
 }
@@ -352,18 +357,20 @@ Content-Length: <bytes>
 ```
 
 - `200` means stored. Upload URLs expire after 15 minutes: ask for new slots if one expires.
+- `Content-Type` and `Content-Length` must be exactly the slot's `contentType` and `contentLength`. Any other size or type is refused with `403`, so a slot can't be used for a bigger file.
 - Do not add an `Authorization` header to the upload request. The URL carries its own signature.
 - Photo is JPEG; cutout and item crops are PNG (they need transparency).
 - In production the URLs point at R2 directly. In local dev (no R2 keys) they point at this Worker (`/uploads/<key>?expires=…&sig=…`). The client code is the same.
 - Keys can only be used by the user who requested them (`400 Unknown upload key` otherwise). Unused slots cost nothing.
+- An uploaded file that no outfit, item or profile photo uses is deleted after 24 hours (daily cleanup). Attach it with `POST /outfits`, `POST /items`, `PATCH /outfits/:id`, `PATCH /items/:id` or `PATCH /me` soon after uploading.
 
 ### POST /uploads/avatar
 
-A slot for a profile photo. No body. Response `201`:
+A slot for a profile photo. Request: `{ "bytes": 48213 }`, the exact size of the JPEG, 1 byte to 2 MiB (2,097,152). Errors: `400` missing or out-of-range `bytes`, `429` as for `POST /uploads`. Response `201`:
 
 ```json
 {
-  "avatar": { "key": "users/…/…-avatar.jpg", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg" },
+  "avatar": { "key": "users/…/…-avatar.jpg", "uploadUrl": "https://…", "method": "PUT", "contentType": "image/jpeg", "contentLength": 48213 },
   "expiresAt": "2026-12-22T12:15:00.000Z"
 }
 ```
@@ -704,7 +711,7 @@ Makes the target visible again and marks its reports reviewed, so only new repor
 
 ## Rate limits
 
-Per user, per minute: comments 10, likes 60, follows and blocks 30, reports 10 (`POST` only; reads, unlikes, unfollows and unblocks are not limited). Over the limit:
+Per user, per minute: comments 10, likes 60, follows and blocks 30, reports 10, upload slots 20 (`POST /uploads` and `POST /uploads/avatar` together) (`POST` only; reads, unlikes, unfollows and unblocks are not limited). Over the limit:
 
 ```
 HTTP/1.1 429 Too Many Requests

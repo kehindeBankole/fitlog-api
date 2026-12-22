@@ -1,10 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { deletePrefix } from "../src/lib/storage";
-import { api, signIn, uploadSlots } from "./helpers";
-
-const put = (url: string, body: string) =>
-  exports.default.fetch(new Request(url, { method: "PUT", body, headers: { "Content-Type": "image/png" } }));
+import { api, putSlot, signIn, uploadSlots } from "./helpers";
 
 const count = async (sql: string, ...params: unknown[]) =>
   (await env.DB.prepare(sql).bind(...params).first<{ n: number }>("n")) ?? -1;
@@ -18,9 +15,9 @@ describe("DELETE /me", () => {
 
     // Alice: outfit with photo + cutout, an item with a crop, plus an orphan upload never attached to anything.
     const slots = await uploadSlots(alice.token, 1);
-    for (const s of [slots.photo, slots.cutout, slots.itemImages[0]]) expect((await put(s.uploadUrl, "x")).status).toBe(200);
+    for (const s of [slots.photo, slots.cutout, slots.itemImages[0]]) expect((await putSlot(s)).status).toBe(200);
     const orphan = await uploadSlots(alice.token);
-    expect((await put(orphan.photo.uploadUrl, "x")).status).toBe(200);
+    expect((await putSlot(orphan.photo)).status).toBe(200);
     const item = (await api("POST", "/items", { token: alice.token, body: { name: "Tee", category: "top", imageKey: slots.itemImages[0].key } })).json;
     const outfit = (
       await api("POST", "/outfits", {
@@ -32,7 +29,7 @@ describe("DELETE /me", () => {
     // Social rows (P1 tables) both ways, inserted directly since those routes don't exist yet.
     const bobOutfit = (await api("POST", "/outfits", { token: bob.token, body: { wornOn: "2026-12-21" } })).json;
     const bobSlots = await uploadSlots(bob.token);
-    expect((await put(bobSlots.photo.uploadUrl, "bob")).status).toBe(200);
+    expect((await putSlot(bobSlots.photo)).status).toBe(200);
     const now = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare("INSERT INTO follows VALUES (?, ?, ?)").bind(aliceId, bobId, now),

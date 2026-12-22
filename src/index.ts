@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { deleteStaleCodes } from "./lib/email-codes";
-import { sweepOrphanedUserObjects } from "./lib/sweep";
+import { sweepOrphanedUserObjects, sweepUnattachedObjects } from "./lib/sweep";
 import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { engagement } from "./routes/engagement";
@@ -49,11 +49,13 @@ export default {
   fetch: app.fetch,
 
   // Daily cron (wrangler.jsonc triggers.crons): remove R2 objects left behind by deleted accounts,
-  // and email sign-in codes that have expired.
+  // uploads older than 24 hours that nothing references, and email sign-in codes that have expired.
   async scheduled(_controller, env, _ctx) {
     const codes = await deleteStaleCodes(env.DB);
     console.log(JSON.stringify({ msg: "email code sweep", deleted: codes.meta.changes }));
     const result = await sweepOrphanedUserObjects(env);
     console.log(JSON.stringify({ msg: "orphan sweep", checked: result.checked, orphans: result.orphans.length, objects: result.objects }));
+    const unattached = await sweepUnattachedObjects(env);
+    console.log(JSON.stringify({ msg: "unattached upload sweep", scanned: unattached.scanned, deleted: unattached.deleted.length }));
   },
 } satisfies ExportedHandler<Env>;

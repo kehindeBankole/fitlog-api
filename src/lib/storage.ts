@@ -17,6 +17,9 @@ export const PUT_URL_TTL_SECONDS = 15 * 60;
 
 type Method = "GET" | "PUT";
 
+/** What a PUT URL is signed for: the client must send exactly this Content-Length and Content-Type. */
+export type PutTerms = { bytes: number; contentType: string };
+
 const hasR2Credentials = (env: Env) =>
   Boolean(env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_ACCOUNT_ID && !env.R2_ACCOUNT_ID.startsWith("REPLACE"));
 
@@ -31,7 +34,7 @@ export const newObjectKey = (userId: string, name: string, ext: "jpg" | "png") =
 /** Keys from POST /uploads/avatar. Only these may become an avatar, so replacing one never deletes an outfit photo. */
 export const isAvatarKey = (userId: string, key: string) => isOwnedKey(userId, key) && key.endsWith("-avatar.jpg");
 
-async function presignR2(env: Env, method: Method, key: string, ttl: number): Promise<string> {
+async function presignR2(env: Env, method: Method, key: string, ttl: number, put?: PutTerms): Promise<string> {
   const client = new AwsClient({
     accessKeyId: env.R2_ACCESS_KEY_ID,
     secretAccessKey: env.R2_SECRET_ACCESS_KEY,
@@ -40,7 +43,10 @@ async function presignR2(env: Env, method: Method, key: string, ttl: number): Pr
   });
   const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/${encodeKey(key)}`);
   url.searchParams.set("X-Amz-Expires", String(ttl));
-  const signed = await client.sign(new Request(url, { method }), { aws: { signQuery: true } });
+  // For PUT, Content-Length and Content-Type are signed headers: R2 rejects an upload of any other
+  // size or type (403 SignatureDoesNotMatch). aws4fetch skips content-length unless allHeaders is set.
+  const headers = put ? { "content-length": String(put.bytes), "content-type": put.contentType } : undefined;
+  const signed = await client.sign(new Request(url, { method, headers }), { aws: { signQuery: true, allHeaders: Boolean(put) } });
   return signed.url;
 }
 
@@ -52,8 +58,8 @@ const hmacKey = (secret: string) =>
     "verify",
   ]);
 
-const devPayload = (method: Method, key: string, expires: number) =>
-  new TextEncoder().encode(`${method}\n${key}\n${expires}`);
+const devPayload = (method: Method, key: string, expires: number, put?: PutTerms) =>
+  new TextEncoder().encode(`${method}\n${key}\n${expires}${put ? `\n${put.bytes}\n${put.contentType}` : ""}`);
 
 const toHex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -64,29 +70,30 @@ const fromHex = (hex: string): Uint8Array<ArrayBuffer> | null => {
   return out;
 };
 
-async function devSignedUrl(c: AppContext, method: Method, key: string, ttl: number): Promise<string> {
+async function devSignedUrl(c: AppContext, method: Method, key: string, ttl: number, put?: PutTerms): Promise<string> {
   const expires = Math.floor(Date.now() / 1000) + ttl;
-  const sig = await crypto.subtle.sign("HMAC", await hmacKey(c.env.SESSION_SECRET), devPayload(method, key, expires));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(c.env.SESSION_SECRET), devPayload(method, key, expires, put));
   const url = new URL(`/uploads/${encodeKey(key)}`, c.req.url);
   url.searchParams.set("expires", String(expires));
+  if (put) url.searchParams.set("bytes", String(put.bytes)); // the type follows from the key's extension
   url.searchParams.set("sig", toHex(sig));
   return url.toString();
 }
 
-/** Checks a dev URL's signature (constant-time via WebCrypto) and expiry. */
-export async function verifyDevSignature(env: Env, method: Method, key: string, expires: string, sig: string) {
+/** Checks a dev URL's signature (constant-time via WebCrypto) and expiry. A PUT URL is also bound to its PutTerms. */
+export async function verifyDevSignature(env: Env, method: Method, key: string, expires: string, sig: string, put?: PutTerms) {
   const exp = Number(expires);
   if (!Number.isInteger(exp) || exp < Math.floor(Date.now() / 1000)) return false;
   const sigBytes = fromHex(sig);
   if (!sigBytes) return false;
-  return crypto.subtle.verify("HMAC", await hmacKey(env.SESSION_SECRET), sigBytes, devPayload(method, key, exp));
+  return crypto.subtle.verify("HMAC", await hmacKey(env.SESSION_SECRET), sigBytes, devPayload(method, key, exp, put));
 }
 
 // ---- Public API ----
 
-async function urlFor(c: AppContext, method: Method, key: string, ttl: number) {
-  if (hasR2Credentials(c.env)) return presignR2(c.env, method, key, ttl);
-  if (c.env.ENVIRONMENT === "development") return devSignedUrl(c, method, key, ttl);
+async function urlFor(c: AppContext, method: Method, key: string, ttl: number, put?: PutTerms) {
+  if (hasR2Credentials(c.env)) return presignR2(c.env, method, key, ttl, put);
+  if (c.env.ENVIRONMENT === "development") return devSignedUrl(c, method, key, ttl, put);
   throw new ApiError(500, "Image storage is not configured");
 }
 
@@ -96,8 +103,10 @@ export const signedUrl = (c: AppContext, key: string) => urlFor(c, "GET", key, G
 /** Signed GET URL, or null when there is no key. */
 export const maybeSignedUrl = (c: AppContext, key: string | null) => (key ? signedUrl(c, key) : Promise.resolve(null));
 
-/** Short-lived PUT URL the app uploads the object to directly. */
-export const uploadUrl = (c: AppContext, key: string) => urlFor(c, "PUT", key, PUT_URL_TTL_SECONDS);
+/** Short-lived PUT URL the app uploads the object to directly, valid only for exactly these bytes and type. */
+export const uploadUrl = (c: AppContext, key: string, put: PutTerms) => urlFor(c, "PUT", key, PUT_URL_TTL_SECONDS, put);
+
+export const contentTypeFor = (key: string) => (key.endsWith(".png") ? "image/png" : "image/jpeg");
 
 /** Deletes objects from R2. Missing keys are ignored. */
 export async function deleteObjects(env: Env, keys: (string | null)[]) {
