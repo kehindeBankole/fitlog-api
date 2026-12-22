@@ -4,6 +4,7 @@ import { requireAuth } from "../lib/auth";
 import { decodeCursor, paginate } from "../lib/cursor";
 import { badRequest } from "../lib/errors";
 import type { OutfitRow } from "../lib/outfits";
+import { ownedRowVisibleSql } from "../lib/moderation";
 import { feedEntries } from "../lib/social";
 import { parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
@@ -20,11 +21,12 @@ export const feed = new Hono<AppEnv>().use(requireAuth).get("/", async (c) => {
   if (q.cursor && !after) throw badRequest("Invalid cursor");
   const me = c.get("userId");
 
+  // Hidden outfits and authors, and blocks either way, are left out (a block also removes the follow).
   const base = `SELECT o.* FROM outfits o JOIN follows f ON f.followee_id = o.user_id
-                WHERE f.follower_id = ? AND o.is_public = 1`;
-  const order = "ORDER BY o.published_at DESC, o.id DESC LIMIT ?";
+                WHERE f.follower_id = ?1 AND o.is_public = 1 AND ${ownedRowVisibleSql("o", "?1")}`;
+  const order = "ORDER BY o.published_at DESC, o.id DESC LIMIT ?2";
   const stmt = after
-    ? c.env.DB.prepare(`${base} AND (o.published_at, o.id) < (?, ?) ${order}`).bind(me, ...after, q.limit + 1)
+    ? c.env.DB.prepare(`${base} AND (o.published_at, o.id) < (?3, ?4) ${order}`).bind(me, q.limit + 1, ...after)
     : c.env.DB.prepare(`${base} ${order}`).bind(me, q.limit + 1);
   const { page, nextCursor } = paginate((await stmt.all<OutfitRow>()).results, q.limit, (r) => [r.published_at!, r.id]);
 

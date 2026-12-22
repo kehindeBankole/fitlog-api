@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { deleteStaleCodes } from "./lib/email-codes";
 import { sweepOrphanedUserObjects } from "./lib/sweep";
+import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { engagement } from "./routes/engagement";
 import { feed } from "./routes/feed";
@@ -9,6 +10,7 @@ import { health } from "./routes/health";
 import { items } from "./routes/items";
 import { me } from "./routes/me";
 import { outfits } from "./routes/outfits";
+import { reports } from "./routes/reports";
 import { uploads } from "./routes/uploads";
 import { users } from "./routes/users";
 import type { AppEnv } from "./types";
@@ -27,6 +29,10 @@ app.route("/outfits", engagement); // likes + comments: public outfits too, not 
 app.route("/items", items);
 app.route("/users", users);
 app.route("/feed", feed);
+app.route("/reports", reports);
+
+// Moderator only: Bearer ADMIN_SECRET; 404 when the secret is not set.
+app.route("/admin", admin);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
 

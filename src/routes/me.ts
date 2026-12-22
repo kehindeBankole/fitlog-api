@@ -5,10 +5,11 @@ import { requireAuth } from "../lib/auth";
 import { decodeCursor, paginate } from "../lib/cursor";
 import { badRequest, notFound } from "../lib/errors";
 import type { OutfitRow } from "../lib/outfits";
+import { ownedRowVisibleSql } from "../lib/moderation";
 import { feedEntries } from "../lib/social";
 import { objectKey } from "../lib/params";
 import { deleteObjects, deletePrefix, isAvatarKey, maybeSignedUrl, userKeyPrefix } from "../lib/storage";
-import { deleteUserRows, getUserById, HANDLE_PATTERN, toMeJson, updateUserProfile } from "../lib/users";
+import { deleteUserRows, getUserById, HANDLE_PATTERN, toMeJson, toUserJson, updateUserProfile, type UserRow } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
 
@@ -63,7 +64,7 @@ export const me = new Hono<AppEnv>()
     if (q.cursor && !after) throw badRequest("Invalid cursor");
     const me = c.get("userId");
     const base = `SELECT o.*, s.created_at AS saved_at FROM saves s JOIN outfits o ON o.id = s.outfit_id
-                  WHERE s.user_id = ?1 AND (o.is_public = 1 OR o.user_id = ?1)`;
+                  WHERE s.user_id = ?1 AND (o.is_public = 1 OR o.user_id = ?1) AND ${ownedRowVisibleSql("o", "?1")}`;
     const order = "ORDER BY s.created_at DESC, s.outfit_id DESC";
     const stmt = after
       ? c.env.DB.prepare(`${base} AND (s.created_at, s.outfit_id) < (?2, ?3) ${order} LIMIT ?4`).bind(me, ...after, q.limit + 1)
@@ -72,6 +73,19 @@ export const me = new Hono<AppEnv>()
     const { page, nextCursor } = paginate(rows, q.limit, (r) => [r.saved_at, r.id]);
     const entries = await feedEntries(c, page, me);
     return c.json({ entries: entries.map((e, i) => ({ ...e, savedAt: page[i]!.saved_at })), nextCursor });
+  })
+  // Accounts I blocked, newest first (settings → Blocked accounts). Capped at 500; no paging needed yet.
+  .get("/blocks", async (c) => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT u.*, b.created_at AS blocked_at FROM blocks b JOIN users u ON u.id = b.blocked_id
+       WHERE b.blocker_id = ? ORDER BY b.created_at DESC LIMIT 500`,
+    )
+      .bind(c.get("userId"))
+      .all<UserRow & { blocked_at: string }>();
+    const users = await Promise.all(
+      results.map(async (u) => ({ ...toUserJson(u, await maybeSignedUrl(c, u.avatar_key)), blockedAt: u.blocked_at })),
+    );
+    return c.json({ users });
   })
   .patch("/", async (c) => {
     const userId = c.get("userId");

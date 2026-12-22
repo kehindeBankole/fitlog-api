@@ -39,8 +39,8 @@ describe("DELETE /me", () => {
       env.DB.prepare("INSERT INTO follows VALUES (?, ?, ?)").bind(bobId, aliceId, now),
       env.DB.prepare("INSERT INTO likes VALUES (?, ?, ?)").bind(aliceId, bobOutfit.id, now),
       env.DB.prepare("INSERT INTO likes VALUES (?, ?, ?)").bind(bobId, outfit.id, now),
-      env.DB.prepare("INSERT INTO comments VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), bobOutfit.id, aliceId, "nice", now),
-      env.DB.prepare("INSERT INTO comments VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), outfit.id, bobId, "love it", now),
+      env.DB.prepare("INSERT INTO comments (id, outfit_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), bobOutfit.id, aliceId, "nice", now),
+      env.DB.prepare("INSERT INTO comments (id, outfit_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), outfit.id, bobId, "love it", now),
     ]);
     expect((await api("POST", `/outfits/${outfit.id}/save`, { token: bob.token })).status).toBe(200);
     await api("PATCH", `/outfits/${bobOutfit.id}`, { token: bob.token, body: { isPublic: true } });

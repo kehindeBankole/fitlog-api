@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { decodeCursor } from "../lib/cursor";
-import { badRequest, notFound } from "../lib/errors";
+import { ApiError, badRequest, notFound } from "../lib/errors";
+import { blockState, canOpenProfile, type BlockState } from "../lib/moderation";
 import { listOutfits, outfitsToJson } from "../lib/outfits";
 import { idParam } from "../lib/params";
 import { rateLimit } from "../lib/rate-limit";
@@ -19,12 +20,24 @@ const outfitsQuery = z.object({
 
 const lookupQuery = z.object({ handle: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "Invalid handle") });
 
-async function profile(c: AppContext, user: UserRow) {
-  const [avatarUrl, counts] = await Promise.all([
+async function profile(c: AppContext, user: UserRow, blocks?: BlockState) {
+  const [avatarUrl, counts, state] = await Promise.all([
     maybeSignedUrl(c, user.avatar_key),
     followCounts(c.env.DB, user.id, c.get("userId")),
+    blocks ?? blockState(c.env.DB, c.get("userId"), user.id),
   ]);
-  return { user: toUserJson(user, avatarUrl), ...counts };
+  return { user: toUserJson(user, avatarUrl), ...counts, blockedByMe: state.blockedByMe };
+}
+
+/**
+ * A user the viewer may open: 404 when hidden by reports or when they blocked the viewer
+ * (indistinguishable from a missing account). Someone the viewer blocked still opens, so they can unblock.
+ */
+async function openableUser(c: AppContext, user: UserRow | null) {
+  if (!user) throw notFound("User not found");
+  const blocks = await blockState(c.env.DB, c.get("userId"), user.id);
+  if (!canOpenProfile(user, c.get("userId"), blocks)) throw notFound("User not found");
+  return { user, blocks };
 }
 
 async function targetUser(c: AppContext): Promise<UserRow> {
@@ -38,25 +51,30 @@ export const users = new Hono<AppEnv>()
   // Exact handle lookup, so people can find each other to follow.
   .get("/", async (c) => {
     const { handle } = parseQuery(c, lookupQuery);
-    const user = await getUserByHandle(c.env.DB, handle);
-    if (!user) throw notFound("User not found");
-    return c.json(await profile(c, user));
+    const { user, blocks } = await openableUser(c, await getUserByHandle(c.env.DB, handle));
+    return c.json(await profile(c, user, blocks));
   })
-  .get("/:id", async (c) => c.json(await profile(c, await targetUser(c))))
+  .get("/:id", async (c) => {
+    const { user, blocks } = await openableUser(c, await targetUser(c));
+    return c.json(await profile(c, user, blocks));
+  })
   // Profile grid: someone else's public outfits, or all of mine when :id is me.
   .get("/:id/outfits", async (c) => {
-    const target = await targetUser(c);
+    const { user: target, blocks } = await openableUser(c, await targetUser(c));
     const q = parseQuery(c, outfitsQuery);
     const after = q.cursor ? decodeCursor(q.cursor, 3) : null;
     if (q.cursor && !after) throw badRequest("Invalid cursor");
+    // Someone I blocked: their profile opens (to unblock) but shows no outfits.
+    if (blocks.blockedByMe) return c.json({ outfits: [], nextCursor: null });
     const isMe = target.id === c.get("userId");
     const { page, nextCursor } = await listOutfits(c.env.DB, target.id, q.limit, after, !isMe);
     return c.json({ outfits: await outfitsToJson(c, page), nextCursor });
   })
   .post("/:id/follow", rateLimit("FOLLOW_LIMITER"), async (c) => {
-    const target = await targetUser(c);
+    const { user: target, blocks } = await openableUser(c, await targetUser(c));
     const me = c.get("userId");
     if (target.id === me) throw badRequest("You cannot follow yourself");
+    if (blocks.blockedByMe) throw new ApiError(403, "Unblock this account to follow it.");
     await c.env.DB.prepare("INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)")
       .bind(me, target.id, new Date().toISOString())
       .run();
@@ -65,5 +83,22 @@ export const users = new Hono<AppEnv>()
   .delete("/:id/follow", async (c) => {
     const target = await targetUser(c);
     await c.env.DB.prepare("DELETE FROM follows WHERE follower_id = ? AND followee_id = ?").bind(c.get("userId"), target.id).run();
+    return c.json(await profile(c, target));
+  })
+  // Block: removes follows both ways; afterwards neither sees the other's outfits or comments,
+  // and the blocked user can't open the blocker's profile. They are not told.
+  .post("/:id/block", rateLimit("FOLLOW_LIMITER"), async (c) => {
+    const target = await targetUser(c);
+    const me = c.get("userId");
+    if (target.id === me) throw badRequest("You cannot block yourself");
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)").bind(me, target.id, new Date().toISOString()),
+      c.env.DB.prepare("DELETE FROM follows WHERE (follower_id = ?1 AND followee_id = ?2) OR (follower_id = ?2 AND followee_id = ?1)").bind(me, target.id),
+    ]);
+    return c.json(await profile(c, target));
+  })
+  .delete("/:id/block", async (c) => {
+    const target = await targetUser(c);
+    await c.env.DB.prepare("DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?").bind(c.get("userId"), target.id).run();
     return c.json(await profile(c, target));
   });

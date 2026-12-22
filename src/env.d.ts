@@ -9,6 +9,8 @@ interface OptionalAppleSecrets {
   APPLE_KEY_ID?: string;
   /** Contents of the .p8 file (PEM, PKCS#8 P-256). */
   APPLE_PRIVATE_KEY?: string;
+  /** Bearer secret for /admin/* (moderation unhide). Unset: /admin answers 404. */
+  ADMIN_SECRET?: string;
 }
 
 declare global {

@@ -6,11 +6,12 @@ import { ApiError, badRequest, notFound } from "../lib/errors";
 import { getOutfit, type OutfitRow } from "../lib/outfits";
 import { idParam } from "../lib/params";
 import { rateLimit } from "../lib/rate-limit";
-import { canView, engagementFor, feedEntries, usersJsonById } from "../lib/social";
+import { canSeeOutfit, ownedRowVisibleSql } from "../lib/moderation";
+import { engagementFor, feedEntries, usersJsonById } from "../lib/social";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
 
-type CommentRow = { id: string; outfit_id: string; user_id: string; body: string; created_at: string };
+type CommentRow = { id: string; outfit_id: string; user_id: string; body: string; created_at: string; hidden_at?: string | null };
 
 const commentBody = z.object({ body: z.string().trim().min(1).max(500) });
 const listQuery = z.object({
@@ -18,10 +19,10 @@ const listQuery = z.object({
   cursor: z.string().optional(),
 });
 
-/** The outfit, if the viewer may see it (owner, or public). Otherwise 404. */
+/** The outfit, if the viewer may see it (owner; or public, not hidden, no block either way). Otherwise 404. */
 async function visibleOutfit(c: AppContext): Promise<OutfitRow> {
   const outfit = await getOutfit(c.env.DB, idParam(c.req.param("id")!, "Outfit"));
-  if (!outfit || !canView(outfit, c.get("userId"))) throw notFound("Outfit not found");
+  if (!outfit || !(await canSeeOutfit(c.env.DB, outfit, c.get("userId")))) throw notFound("Outfit not found");
   return outfit;
 }
 
@@ -80,10 +81,12 @@ export const engagement = new Hono<AppEnv>()
     const q = parseQuery(c, listQuery);
     const after = q.cursor ? decodeCursor(q.cursor, 2) : null;
     if (q.cursor && !after) throw badRequest("Invalid cursor");
-    const order = "ORDER BY created_at, id LIMIT ?";
+    // Comments hidden by reports, or by someone blocked either way, are left out (your own always show).
+    const base = `SELECT * FROM comments c WHERE c.outfit_id = ?2 AND ${ownedRowVisibleSql("c", "?1")}`;
+    const order = "ORDER BY c.created_at, c.id LIMIT ?3";
     const stmt = after
-      ? c.env.DB.prepare(`SELECT * FROM comments WHERE outfit_id = ? AND (created_at, id) > (?, ?) ${order}`).bind(outfit.id, ...after, q.limit + 1)
-      : c.env.DB.prepare(`SELECT * FROM comments WHERE outfit_id = ? ${order}`).bind(outfit.id, q.limit + 1);
+      ? c.env.DB.prepare(`${base} AND (c.created_at, c.id) > (?4, ?5) ${order}`).bind(c.get("userId"), outfit.id, q.limit + 1, ...after)
+      : c.env.DB.prepare(`${base} ${order}`).bind(c.get("userId"), outfit.id, q.limit + 1);
     const { page, nextCursor } = paginate((await stmt.all<CommentRow>()).results, q.limit, (r) => [r.created_at, r.id]);
     return c.json({ comments: await commentsToJson(c, page), nextCursor });
   })

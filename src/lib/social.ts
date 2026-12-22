@@ -1,12 +1,10 @@
 import type { AppContext } from "../types";
 import { maybeSignedUrl } from "./storage";
 import { toUserJson, type UserJson, type UserRow } from "./users";
+import { ownedRowVisibleSql } from "./moderation";
 import { outfitsToJson, type OutfitJson, type OutfitRow } from "./outfits";
 
 const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(",");
-
-/** An outfit is visible to its owner, and to everyone once it is public. */
-export const canView = (outfit: OutfitRow, viewerId: string) => outfit.user_id === viewerId || outfit.is_public === 1;
 
 /** Users by id, as JSON with signed avatar URLs. */
 export async function usersJsonById(c: AppContext, ids: string[]): Promise<Map<string, UserJson>> {
@@ -31,7 +29,12 @@ export async function engagementFor(db: D1Database, outfitIds: string[], viewerI
   const ph = placeholders(outfitIds.length);
   const [likes, comments, liked, saved] = await db.batch<{ outfit_id: string; n?: number }>([
     db.prepare(`SELECT outfit_id, COUNT(*) AS n FROM likes WHERE outfit_id IN (${ph}) GROUP BY outfit_id`).bind(...outfitIds),
-    db.prepare(`SELECT outfit_id, COUNT(*) AS n FROM comments WHERE outfit_id IN (${ph}) GROUP BY outfit_id`).bind(...outfitIds),
+    // Counts only the comments this viewer can see (see GET /outfits/:id/comments).
+    db.prepare(
+      `SELECT c.outfit_id, COUNT(*) AS n FROM comments c
+       WHERE c.outfit_id IN (${outfitIds.map((_, i) => `?${i + 2}`).join(",")}) AND ${ownedRowVisibleSql("c", "?1")}
+       GROUP BY c.outfit_id`,
+    ).bind(viewerId, ...outfitIds),
     db.prepare(`SELECT outfit_id FROM likes WHERE user_id = ? AND outfit_id IN (${ph})`).bind(viewerId, ...outfitIds),
     db.prepare(`SELECT outfit_id FROM saves WHERE user_id = ? AND outfit_id IN (${ph})`).bind(viewerId, ...outfitIds),
   ]);

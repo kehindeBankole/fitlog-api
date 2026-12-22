@@ -90,11 +90,12 @@ Your own User, plus your private email. Returned only by `GET /me`, `PATCH /me` 
   "user": { /* User */ },
   "followerCount": 12,
   "followingCount": 30,
-  "isFollowing": true
+  "isFollowing": true,
+  "blockedByMe": false
 }
 ```
 
-`isFollowing`: whether **I** follow this user.
+`isFollowing`: whether **I** follow this user. `blockedByMe`: whether I blocked them (show "Unblock" instead of "Follow").
 
 ### FeedEntry
 
@@ -638,9 +639,60 @@ The comment's author or the outfit's owner can delete it. Response `204`. `403` 
 
 ---
 
+## Moderation
+
+### What's hidden from whom
+
+- **Reports.** When 3 different people report the same outfit, comment or account, it is hidden from everyone except its owner until a moderator reviews it. The owner isn't told and still sees it everywhere. Hidden outfits leave the feed, profile grids, saves and `/entry` (`404`); hidden comments leave comment lists and `commentCount`; a hidden account's profile is `404` and its outfits and comments disappear.
+- **Blocks.** A block works both ways for content: neither person sees the other's outfits or comments (they are left out of lists, and opening one is `404`). The blocked person can't open the blocker's profile (`404`, as if it didn't exist), follow them, or comment on or like their outfits. The blocker can still open the blocked profile, with `blockedByMe: true` and an empty grid, to unblock. Blocking removes follows in both directions; unblocking doesn't restore them. Nobody is told.
+
+Everyone else is unaffected. Your own things are never hidden from you.
+
+### POST /reports
+
+```json
+{ "targetType": "outfit", "targetId": "e9ea60e6-…", "reason": "spam", "note": "optional, up to 500 characters" }
+```
+
+`targetType`: `outfit`, `comment` or `user`. `reason`: `spam`, `nudity`, `harassment`, `hate`, `violence`, `self_harm` or `other`. `note` is optional (`null` or `""` for none).
+
+Response `201` `{ "reported": true }` for a new report, `200` with the same body if you already reported it (nothing changes; it is never an error). Each new report is emailed to the moderator.
+
+Errors: `400` invalid field, or your own outfit, comment or account; `404` the target doesn't exist or you can't see it; `429` more than 10 reports a minute.
+
+After a report, the app can offer to block the account too.
+
+### POST /users/:id/block
+
+No body. Response `200`: their Profile, with `blockedByMe: true` and follows removed. Blocking twice is fine. Errors: `400` yourself, `404` no such user. Shares the follow rate limit.
+
+### DELETE /users/:id/block
+
+Response `200`: their Profile, with `blockedByMe: false`. Fine when not blocked.
+
+### GET /me/blocks
+
+The accounts I blocked, newest first (for a "Blocked accounts" screen in settings):
+
+```json
+{ "users": [{ /* User */, "blockedAt": "2026-12-22T11:00:00.000Z" }] }
+```
+
+### POST /admin/unhide (moderator only)
+
+`Authorization: Bearer <ADMIN_SECRET>`, not a session token. `404` when the server has no `ADMIN_SECRET`, `401` for a wrong one.
+
+```json
+{ "targetType": "outfit", "targetId": "e9ea60e6-…" }
+```
+
+Makes the target visible again and marks its reports reviewed, so only new reports count towards hiding it again. People who already reported it can't report it a second time. Response `200` `{ "unhidden": true, "reviewedReports": 3 }`; `404` if the target doesn't exist. The moderation email for the third report includes this exact call.
+
+---
+
 ## Rate limits
 
-Per user, per minute: comments 10, likes 60, follows 30 (`POST` only; reads, unlikes and unfollows are not limited). Over the limit:
+Per user, per minute: comments 10, likes 60, follows and blocks 30, reports 10 (`POST` only; reads, unlikes, unfollows and unblocks are not limited). Over the limit:
 
 ```
 HTTP/1.1 429 Too Many Requests

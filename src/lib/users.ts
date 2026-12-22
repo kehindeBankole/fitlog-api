@@ -11,6 +11,8 @@ export type UserRow = {
   apple_refresh_token: string | null;
   /** Normalised (trimmed, lowercased). Private: never in UserJson. */
   email: string | null;
+  /** Set when reports hid the account (src/lib/moderation.ts). Never in UserJson. */
+  hidden_at?: string | null;
 };
 
 export type UserJson = {

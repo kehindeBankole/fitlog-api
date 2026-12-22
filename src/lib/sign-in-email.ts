@@ -14,7 +14,7 @@
 export type SignInEmail = { subject: string; text: string; html: string };
 
 export const SERIF = `Didot, 'Bodoni 72', 'Bodoni MT', 'Playfair Display', Georgia, 'Times New Roman', serif`;
-const SANS = `-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif`;
+export const SANS = `-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif`;
 
 /** `code` must be the 6 digits the server generated; it is not escaped. */
 export function signInEmail(code: string): SignInEmail {

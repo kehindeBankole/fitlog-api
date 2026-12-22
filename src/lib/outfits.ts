@@ -17,6 +17,8 @@ export type OutfitRow = {
   created_at: string;
   /** First time the outfit was made public; never cleared. Not part of Outfit JSON. */
   published_at: string | null;
+  /** Set when reports hid it (src/lib/moderation.ts). Not part of Outfit JSON. */
+  hidden_at?: string | null;
 };
 
 export type OutfitJson = {
@@ -69,8 +71,9 @@ export const outfitToJson = async (c: AppContext, row: OutfitRow) => (await outf
  * A user's outfits, newest first (by date worn, then creation time). `after` is a decoded cursor.
  * `publicOnly` for someone else's profile.
  */
+/** A user's outfits, newest worn first. `publicOnly` (someone else's grid) also leaves out outfits hidden by reports. */
 export async function listOutfits(db: D1Database, userId: string, limit: number, after: string[] | null, publicOnly = false) {
-  const base = `SELECT * FROM outfits WHERE user_id = ?${publicOnly ? " AND is_public = 1" : ""}`;
+  const base = `SELECT * FROM outfits WHERE user_id = ?${publicOnly ? " AND is_public = 1 AND hidden_at IS NULL" : ""}`;
   const order = "ORDER BY worn_on DESC, created_at DESC, id DESC LIMIT ?";
   const stmt = after
     ? db.prepare(`${base} AND (worn_on, created_at, id) < (?, ?, ?) ${order}`).bind(userId, ...after, limit + 1)
