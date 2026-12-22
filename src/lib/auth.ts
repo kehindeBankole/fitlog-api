@@ -17,7 +17,8 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 
   // A deleted user, or a token from before "sign out everywhere", is refused the same way.
   const user = await getUserById(c.env.DB, session.userId);
-  if (!user || (user.session_version ?? 0) !== session.version) throw unauthorized("Invalid or expired session");
+  // Suspension also bumps session_version; checking suspended_at as well keeps it fail-closed.
+  if (!user || user.suspended_at || (user.session_version ?? 0) !== session.version) throw unauthorized("Invalid or expired session");
 
   c.set("userId", session.userId);
   await next();

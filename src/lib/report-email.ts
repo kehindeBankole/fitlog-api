@@ -47,6 +47,11 @@ export function reportEmail(r: ReportEmailInput): { subject: string; text: strin
     ? `Hidden automatically: ${r.reporterCount} people have reported it.`
     : `${r.reporterCount} ${r.reporterCount === 1 ? "person has" : "people have"} reported it. It hides automatically at 3.`;
   const unhide = `POST /admin/unhide {"targetType":"${r.targetType}","targetId":"${r.targetId}"}`;
+  // What to send if it breaks the rules: accounts are suspended, outfits and comments removed.
+  const enforce =
+    r.targetType === "user"
+      ? `POST /admin/suspend {"userId":"${r.targetId}"}`
+      : `POST /admin/remove {"targetType":"${r.targetType}","targetId":"${r.targetId}"}`;
   const rows: [string, string][] = [
     ["Reported", `${what} by @${r.ownerHandle}`],
     ["Content", r.targetSummary || "(empty)"],
@@ -63,7 +68,8 @@ export function reportEmail(r: ReportEmailInput): { subject: string; text: strin
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
-    r.hiddenNow ? `To restore it after review: ${unhide} with the admin secret.` : "No action is needed unless you disagree.",
+    r.hiddenNow ? `To restore it after review: ${unhide} with the admin secret.` : "It stays visible unless more people report it.",
+    `If it breaks the rules: ${enforce} with the admin secret.`,
   ].join("\n");
 
   const row = ([k, v]: [string, string]) => `
@@ -113,8 +119,8 @@ export function reportEmail(r: ReportEmailInput): { subject: string; text: strin
           <td colspan="2" class="muted" style="font-family:${SANS};font-size:12px;line-height:1.6;color:#6e6e73;padding-top:20px;">${
             r.hiddenNow
               ? `To restore it after review, send <span style="font-family:Menlo,Consolas,monospace;">${escape(unhide)}</span> with the admin secret.`
-              : "No action is needed unless you disagree."
-          }</td>
+              : "It stays visible unless more people report it."
+          }<br>If it breaks the rules, send <span style="font-family:Menlo,Consolas,monospace;">${escape(enforce)}</span> with the admin secret.</td>
         </tr>
       </table>
     </td>

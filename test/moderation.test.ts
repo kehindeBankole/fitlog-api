@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import { escape, reportEmail } from "../src/lib/report-email";
-import { api, BASE, signIn, type Json } from "./helpers";
+import { api, BASE, putSlot, signIn, uploadSlots, type Json } from "./helpers";
 
 type Session = Awaited<ReturnType<typeof signIn>>;
 
@@ -270,5 +270,76 @@ describe("report email", () => {
     expect(mail.text).toContain("Hidden automatically: 3 people have reported it.");
     expect(mail.text).toContain(`POST /admin/unhide {"targetType":"outfit","targetId":"o1"}`);
     expect(mail.subject).toBe("Report: Self-harm, outfit by @owner");
+     expect(mail.text).toContain(`POST /admin/remove {"targetType":"outfit","targetId":"o1"}`);
+  });
+
+  it("names the suspend call for an account", () => {
+    const mail = reportEmail({
+      reportId: "r2", targetType: "user", targetId: "u9", targetSummary: "@troll", ownerHandle: "troll", reporterHandle: "rep",
+      reason: "harassment", note: "keeps messaging", reporterCount: 1, hiddenNow: false, createdAt: "2026-12-22T00:00:00.000Z",
+    });
+    expect(mail.text).toContain(`POST /admin/suspend {"userId":"u9"}`);
+    expect(mail.html).toContain(escape(`POST /admin/suspend {"userId":"u9"}`));
+    expect(mail.text).not.toContain("/admin/unhide");
+  });
+});
+
+describe("admin remove and suspend", () => {
+  const admin = (path: string, body: unknown, secret = ADMIN) =>
+    call("POST", path, { body, env: { ADMIN_SECRET: ADMIN }, headers: { Authorization: `Bearer ${secret}` } });
+
+  it("needs the admin secret", async () => {
+    const id = crypto.randomUUID();
+    expect((await admin("/admin/remove", { targetType: "outfit", targetId: id }, "wrong")).status).toBe(401);
+    expect((await admin("/admin/suspend", { userId: id }, "wrong")).status).toBe(401);
+    expect((await call("POST", "/admin/suspend", { body: { userId: id } })).status).toBe(404); // no ADMIN_SECRET set
+  });
+
+  it("removes a reported outfit with its photos and comments, and a single comment", async () => {
+    const owner = await signIn("removed");
+    const viewer = await signIn("reporter");
+    const slots = await uploadSlots(owner.token);
+    expect((await putSlot(slots.photo)).status).toBe(200);
+    const outfit = (await api("POST", "/outfits", { token: owner.token, body: { wornOn: "2026-12-22", isPublic: true, photoKey: slots.photo.key } })).json;
+    const comment = (await api("POST", `/outfits/${outfit.id}/comments`, { token: viewer.token, body: { body: "nice" } })).json;
+    expect((await report(viewer, "outfit", outfit.id)).status).toBe(201);
+
+    const other = (await api("POST", "/outfits", { token: owner.token, body: { wornOn: "2026-12-22", isPublic: true } })).json;
+    const lone = (await api("POST", `/outfits/${other.id}/comments`, { token: viewer.token, body: { body: "hm" } })).json;
+    const removedComment = await admin("/admin/remove", { targetType: "comment", targetId: lone.id });
+    expect(removedComment).toEqual({ status: 200, json: { removed: true, reviewedReports: 0 } });
+    expect((await api("GET", `/outfits/${other.id}/comments`, { token: owner.token })).json.comments).toEqual([]);
+
+    expect(await admin("/admin/remove", { targetType: "outfit", targetId: outfit.id })).toEqual({ status: 200, json: { removed: true, reviewedReports: 1 } });
+    expect((await api("GET", `/outfits/${outfit.id}`, { token: owner.token })).status).toBe(404);
+    expect(await env.BUCKET.head(slots.photo.key)).toBeNull();
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM comments WHERE id = ?").bind(comment.id).first("n")).toBe(0);
+
+    expect((await admin("/admin/remove", { targetType: "outfit", targetId: outfit.id })).status).toBe(404);
+    expect((await admin("/admin/remove", { targetType: "user", targetId: owner.user.id })).status).toBe(400);
+  });
+
+  it("suspends: hidden, signed out, can't sign in again; unsuspend restores sign-in", async () => {
+    const bad = await signIn("suspended");
+    const viewer = await signIn("watcher");
+    const outfit = (await api("POST", "/outfits", { token: bad.token, body: { wornOn: "2026-12-22", isPublic: true } })).json;
+
+    expect(await admin("/admin/suspend", { userId: bad.user.id })).toEqual({ status: 200, json: { suspended: true, reviewedReports: 0 } });
+    expect((await api("GET", "/me", { token: bad.token })).status).toBe(401);
+    const again = await api("POST", "/auth/dev", { body: { handle: bad.user.handle } });
+    expect(again.status).toBe(403);
+    expect(again.json.error).toBe("This account has been suspended for breaking the Terms of use.");
+    expect((await api("GET", `/users/${bad.user.id}`, { token: viewer.token })).status).toBe(404);
+    expect((await api("GET", `/outfits/${outfit.id}/entry`, { token: viewer.token })).status).toBe(404);
+
+    expect((await admin("/admin/unsuspend", { userId: bad.user.id })).status).toBe(200);
+    expect((await api("GET", "/me", { token: bad.token })).status).toBe(401); // old sessions stay revoked
+    const back = await api("POST", "/auth/dev", { body: { handle: bad.user.handle } });
+    expect(back.status).toBe(200);
+    expect((await api("GET", "/me", { token: back.json.token })).status).toBe(200);
+    expect((await api("GET", `/users/${bad.user.id}`, { token: viewer.token })).status).toBe(200);
+
+    expect((await admin("/admin/unsuspend", { userId: bad.user.id })).status).toBe(404);
+    expect((await admin("/admin/suspend", { userId: crypto.randomUUID() })).status).toBe(404);
   });
 });

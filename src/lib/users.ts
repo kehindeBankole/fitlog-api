@@ -15,6 +15,8 @@ export type UserRow = {
   hidden_at?: string | null;
   /** Bumped by POST /me/sessions/revoke; tokens carry it as `sv`. 0 for new users (column default). */
   session_version?: number;
+  /** Set by POST /admin/suspend: no sign-in, no sessions. Never in UserJson. */
+  suspended_at?: string | null;
 };
 
 export type UserJson = {

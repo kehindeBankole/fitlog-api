@@ -227,6 +227,8 @@ Trade-off: `isNewUser` reveals whether an email has an account. Accepted for thi
 
 `200` → `{ "available": true }`. Case-insensitive. `400` if the handle breaks the rules (3–30 characters: a–z, 0–9, `_` or `.`), so check the format in the app first and call this only for valid input.
 
+A handle with a blocked word (see "Word filter") answers `{ "available": false, "reason": "notAllowed" }`. Show "That username isn't allowed" rather than "taken".
+
 ---
 
 ### POST /auth/apple
@@ -660,11 +662,25 @@ Response `200`:
 { "body": "love the coat" }
 ```
 
-`body`: 1 to 500 characters after trimming. Rate limit: 10 a minute. Response `201`: the Comment.
+`body`: 1 to 500 characters after trimming, with no blocked words (`400`, see "Word filter"). Rate limit: 10 a minute. Response `201`: the Comment.
 
 ### DELETE /outfits/:id/comments/:commentId
 
 The comment's author or the outfit's owner can delete it. Response `204`. `403` for anyone else who can see the outfit, `404` if the comment or outfit doesn't exist or isn't visible.
+
+---
+
+## Word filter
+
+Usernames, display names and comments are checked against a short list of slurs and strong profanity (`src/lib/blocked-words.ts`). Whole words only, so "Scunthorpe", "assassin" and "cocktail" pass. Simple disguises are caught: case, accents, `sh1t`/`$hit`, `fuuuck`, `f.u.c.k`. A match is `400` with the field and a message to show as it is:
+
+| Where | `details[0]` |
+|---|---|
+| `handle` (sign-up, `PATCH /me`) | `{ "path": "handle", "message": "That username isn't allowed. Try another." }` |
+| `displayName` (sign-up, `PATCH /me`) | `{ "path": "displayName", "message": "That name isn't allowed. Try another." }` |
+| comment `body` | `{ "path": "body", "message": "Your comment has words that aren't allowed on Fitlog." }` |
+
+Existing usernames and comments aren't checked again. Outfit notes and item names aren't filtered: other people see them only on public outfits, and reports cover them.
 
 ---
 
@@ -716,6 +732,19 @@ The accounts I blocked, newest first (for a "Blocked accounts" screen in setting
 ```
 
 Makes the target visible again and marks its reports reviewed, so only new reports count towards hiding it again. People who already reported it can't report it a second time. Response `200` `{ "unhidden": true, "reviewedReports": 3 }`; `404` if the target doesn't exist. The moderation email for the third report includes this exact call.
+
+### POST /admin/remove (moderator only)
+
+Same auth and body as unhide, `targetType` `outfit` or `comment`. Deletes it for good: an outfit with its photos, item links, likes, comments and saves; a comment on its own. Its reports are marked reviewed. Nobody is notified. Response `200` `{ "removed": true, "reviewedReports": 1 }`. `404` if it doesn't exist, `400` for `user` (use suspend).
+
+### POST /admin/suspend, POST /admin/unsuspend (moderator only)
+
+Same auth. Body `{ "userId": "…" }`.
+
+- **Suspend:** the account is hidden from everyone (profile, outfits, comments), every session is revoked, and signing in again answers `403` `{ "error": "This account has been suspended for breaking the Terms of use." }`. Nothing is deleted. Reports on the account are marked reviewed. Response `200` `{ "suspended": true, "reviewedReports": 2 }`.
+- **Unsuspend:** visible again and able to sign in. Old sessions stay revoked. Response `200` `{ "unsuspended": true }`, `404` if the account isn't suspended.
+
+In the app, a `403` from sign-in should show the error message.
 
 ---
 
