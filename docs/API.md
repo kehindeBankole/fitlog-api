@@ -58,6 +58,16 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 }
 ```
 
+### Me
+
+Your own User, plus your private email. Returned only by `GET /me`, `PATCH /me` and as `user` in the session response from the sign-in routes. Everyone else's User never has it.
+
+```json
+{ "id": "…", "handle": "ada", "displayName": "Ada", "avatarUrl": null, "createdAt": "…", "email": "ada@example.com" }
+```
+
+`email` is `null` for accounts made with Apple or `/auth/dev`.
+
 ### Item
 
 `category` is one of `top`, `bottom`, `outerwear`, `shoes`, `bag`, `accessory`.
@@ -177,7 +187,7 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 
 Sign-up and sign-in are the same two steps: email → 6-digit code. The app asks for a handle in between only when `isNewUser` is true. All three routes are limited to 30 requests a minute per IP.
 
-Emails are normalised (trimmed, lowercased), so `Ada@Example.com` and `ada@example.com` are one account. The email is private: it never appears in User objects.
+Emails are normalised (trimmed, lowercased), so `Ada@Example.com` and `ada@example.com` are one account. The email is private: it appears only in your own Me object, never in a User object.
 
 #### POST /auth/email/start
 
@@ -206,7 +216,7 @@ Trade-off: `isNewUser` reveals whether an email has an account. Accepted for thi
 ```
 
 - `handle`: required when the email has no account (same rules as `PATCH /me`); ignored otherwise. `displayName` optional, new accounts only.
-- Response: the same session as `POST /auth/apple`, `{ token, expiresAt, user }`. `201` for a new account, `200` for an existing one.
+- Response: the same session as `POST /auth/apple`, `{ token, expiresAt, user }`, where `user` is a Me with your email. `201` for a new account, `200` for an existing one.
 - `401` with a message to show: "That code isn't right.", "That code has expired. Ask for a new one." or "Too many wrong codes. Ask for a new one." (after 5 tries, even the right code fails until a new `start`).
 - `400` with `details: [{ "path": "handle" }]` when a new account has no handle.
 - `409` with `details: [{ "path": "handle" }]` when the handle was taken since the user chose it. The code stays valid (each try still counts toward the 5), so let the user pick another and verify again.
@@ -246,7 +256,7 @@ Response `201` (new user) or `200` (existing user):
 {
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…",
   "expiresAt": "2027-01-20T10:14:34.000Z",
-  "user": { "id": "…", "handle": "ada", "displayName": "Ada", "avatarUrl": null, "createdAt": "…" }
+  "user": { "id": "…", "handle": "ada", "displayName": "Ada", "avatarUrl": null, "createdAt": "…", "email": null }
 }
 ```
 
@@ -276,7 +286,7 @@ curl -s -X POST localhost:8787/auth/dev -H 'content-type: application/json' -d '
 
 ### GET /me
 
-Response `200`: a User.
+Response `200`: a Me (your User plus `email`).
 
 ### PATCH /me
 
@@ -288,7 +298,7 @@ Change your handle and/or display name (the handle picker and profile edit). Sen
 
 `handle`: same rule as sign-in (3 to 30 of `a-z 0-9 _ .`, trimmed and lowercased). Keeping your own handle is fine. `displayName`: up to 80 characters; `null` or `""` clears it.
 
-Response `200`: the updated User. Errors: `400` invalid field or empty body, `409` `{ "error": "That handle is taken." }`.
+Response `200`: the updated Me. Errors: `400` invalid field or empty body, `409` `{ "error": "That handle is taken." }`.
 
 ### DELETE /me
 

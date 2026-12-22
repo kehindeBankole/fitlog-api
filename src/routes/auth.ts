@@ -10,7 +10,7 @@ import { ApiError, badRequest, notFound, unauthorized } from "../lib/errors";
 import { ipRateLimit } from "../lib/rate-limit";
 import { issueSession } from "../lib/session";
 import { maybeSignedUrl } from "../lib/storage";
-import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_PATTERN, setAppleRefreshToken, toUserJson, type UserRow } from "../lib/users";
+import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_PATTERN, setAppleRefreshToken, toMeJson, type UserRow } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
 
@@ -58,7 +58,7 @@ async function storeAppleRefreshToken(env: Env, user: UserRow, code: string, app
 async function sessionResponse(c: AppContext, user: UserRow, status: 200 | 201) {
   const session = await issueSession(user.id, c.env.SESSION_SECRET);
   const avatarUrl = await maybeSignedUrl(c, user.avatar_key);
-  return c.json({ token: session.token, expiresAt: session.expiresAt, user: toUserJson(user, avatarUrl) }, status);
+  return c.json({ token: session.token, expiresAt: session.expiresAt, user: toMeJson(user, avatarUrl) }, status);
 }
 
 export const auth = new Hono<AppEnv>()

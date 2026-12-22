@@ -50,7 +50,7 @@ describe("auth middleware", () => {
     const res = await api("GET", "/me", { token });
     expect(res.status).toBe(200);
     expect(res.json).toEqual(user);
-    expect(Object.keys(res.json).sort()).toEqual(["avatarUrl", "createdAt", "displayName", "handle", "id"]);
+    expect(Object.keys(res.json).sort()).toEqual(["avatarUrl", "createdAt", "displayName", "email", "handle", "id"]);
   });
 
   it("leaves /health public", async () => {

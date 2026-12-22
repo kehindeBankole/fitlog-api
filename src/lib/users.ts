@@ -21,6 +21,9 @@ export type UserJson = {
   createdAt: string;
 };
 
+/** The signed-in user's own view: a User plus their private email. Never use it for other people. */
+export type MeJson = UserJson & { email: string | null };
+
 export const HANDLE_PATTERN = /^[a-z0-9_.]{3,30}$/;
 
 export const getUserById = (db: D1Database, id: string) =>
@@ -108,6 +111,12 @@ export const toUserJson = (row: UserRow, avatarUrl: string | null): UserJson => 
   displayName: row.display_name,
   avatarUrl,
   createdAt: row.created_at,
+});
+
+/** Only for the caller themselves: GET/PATCH /me and the session response. Public users go through toUserJson. */
+export const toMeJson = (row: UserRow, avatarUrl: string | null): MeJson => ({
+  ...toUserJson(row, avatarUrl),
+  email: row.email,
 });
 
 /**

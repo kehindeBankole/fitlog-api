@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { generateCode, MAX_ATTEMPTS, MAX_SENDS_PER_HOUR } from "../src/lib/email-codes";
-import { api, BASE, type Json } from "./helpers";
+import { api, BASE, signIn, type Json } from "./helpers";
 
 /** A fresh client IP per call site, so the shared per-IP limiter never couples tests. */
 const ip = () => ({ "CF-Connecting-IP": `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
@@ -25,9 +25,10 @@ describe("email sign-in", () => {
     const created = await verify({ email, code: first.json.devCode, handle, displayName: "Ada" });
     expect(created.status).toBe(201);
     expect(created.json.user).toMatchObject({ handle, displayName: "Ada" });
-    expect(created.json.user).not.toHaveProperty("email"); // private
+    const normalised = email.trim().toLowerCase();
+    expect(created.json.user.email).toBe(normalised); // your own Me carries it
     const me = await api("GET", "/me", { token: created.json.token });
-    expect(me.json.id).toBe(created.json.user.id);
+    expect(me.json).toMatchObject({ id: created.json.user.id, email: normalised });
 
     // Same address, different case and spacing: the same account.
     const again = await start(email.trim().toLowerCase());
@@ -39,6 +40,36 @@ describe("email sign-in", () => {
 
     // Codes are single use.
     expect((await verify({ email, code: again.json.devCode })).status).toBe(401);
+  });
+
+  it("shows the email only to its owner, never on public users", async () => {
+    const email = freshEmail();
+    const handle = freshHandle();
+    const owner = (await verify({ email, code: (await start(email)).json.devCode, handle })).json;
+    const normalised = email.trim().toLowerCase();
+    const patched = await api("PATCH", "/me", { token: owner.token, body: { displayName: "Owner" } });
+    expect(patched.json).toMatchObject({ displayName: "Owner", email: normalised });
+
+    const viewer = await signIn("viewer");
+    expect(viewer.user.email).toBeNull(); // dev accounts have none
+    const outfit = (await api("POST", "/outfits", { token: owner.token, body: { wornOn: "2026-12-22", isPublic: true } })).json;
+    await api("POST", `/outfits/${outfit.id}/comments`, { token: owner.token, body: { body: "mine" } });
+    await api("POST", `/users/${owner.user.id}/follow`, { token: viewer.token });
+
+    const publicViews = [
+      await api("GET", `/users/${owner.user.id}`, { token: viewer.token }),
+      await api("GET", `/users?handle=${handle}`, { token: viewer.token }),
+      await api("GET", `/users/${owner.user.id}/outfits`, { token: viewer.token }),
+      await api("GET", "/feed", { token: viewer.token }),
+      await api("GET", `/outfits/${outfit.id}/entry`, { token: viewer.token }),
+      await api("GET", `/outfits/${outfit.id}/comments`, { token: viewer.token }),
+    ];
+    for (const res of publicViews) {
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.json)).not.toContain(normalised);
+      expect(JSON.stringify(res.json)).not.toContain('"email"');
+    }
+    expect(JSON.stringify(publicViews[3]!.json)).toContain(owner.user.id); // the feed did include the owner
   });
 
   it("rejects a wrong code, locks after 5 tries, and a new code resets it", async () => {

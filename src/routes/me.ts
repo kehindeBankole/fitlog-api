@@ -7,7 +7,7 @@ import { badRequest, notFound } from "../lib/errors";
 import type { OutfitRow } from "../lib/outfits";
 import { feedEntries } from "../lib/social";
 import { deletePrefix, maybeSignedUrl, userKeyPrefix } from "../lib/storage";
-import { deleteUserRows, getUserById, HANDLE_PATTERN, toUserJson, updateUserProfile } from "../lib/users";
+import { deleteUserRows, getUserById, HANDLE_PATTERN, toMeJson, updateUserProfile } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
 
@@ -47,7 +47,7 @@ export const me = new Hono<AppEnv>()
     const user = await getUserById(c.env.DB, c.get("userId"));
     if (!user) throw notFound("User not found");
     const avatarUrl = await maybeSignedUrl(c, user.avatar_key);
-    return c.json(toUserJson(user, avatarUrl));
+    return c.json(toMeJson(user, avatarUrl));
   })
   // Handle picker and name edit. 409 when another user has the handle.
   // My saved outfits, newest save first. Outfits that went private are left out (the save is kept).
@@ -73,7 +73,7 @@ export const me = new Hono<AppEnv>()
     await updateUserProfile(c.env.DB, userId, changes);
     const user = await getUserById(c.env.DB, userId);
     if (!user) throw notFound("User not found");
-    return c.json(toUserJson(user, await maybeSignedUrl(c, user.avatar_key)));
+    return c.json(toMeJson(user, await maybeSignedUrl(c, user.avatar_key)));
   })
   // Account deletion (PRD §9): revoke Sign in with Apple, then every R2 object under users/<id>/, then every row.
   // Revocation is best effort: Apple being down must not block deleting the account.
