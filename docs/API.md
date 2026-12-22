@@ -307,9 +307,10 @@ Deletes the account permanently (PRD §9). There is no undo, so confirm in the a
 Response `204`. What it removes:
 - The Sign in with Apple link: the server revokes the stored Apple refresh token first (best effort; if Apple is unreachable the deletion still goes ahead).
 - Every image the user uploaded (everything under `users/<id>/` in R2), including uploads never attached to an outfit.
-- The user, their outfits, items and item links, follows in both directions, their likes and comments, and other people's likes and comments on their outfits.
+- The user (with their email), their outfits, items and item links, follows in both directions, their likes, comments and saves, and other people's likes, comments and saves on their outfits.
+- Any unused sign-in code for their email.
 
-After `204`, the old token returns `401`. Clear the local SwiftData store and sign out. The handle is free again. Signing in with the same Apple ID later creates a new, empty account.
+After `204`, the old token returns `401`. Clear the local SwiftData store and sign out. The handle and the email are free again. Signing in with the same Apple ID or email later creates a new, empty account.
 
 If the request fails (`500`), the account still exists, though some images may already be gone. Retry the DELETE.
 

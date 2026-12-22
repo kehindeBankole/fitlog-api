@@ -121,7 +121,12 @@ export const toMeJson = (row: UserRow, avatarUrl: string | null): MeJson => ({
 
 /**
  * Deletes the user row. ON DELETE CASCADE removes their outfits, items, outfit_items,
- * follows (both directions), likes and comments, plus other users' likes and comments
- * on their outfits.
+ * follows (both directions), likes, comments and saves, plus other users' likes, comments
+ * and saves on their outfits. email_codes is keyed by address, not user, so a pending code
+ * for their email is deleted in the same batch; the address is then free to sign up again.
  */
-export const deleteUserRows = (db: D1Database, id: string) => db.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+export const deleteUserRows = (db: D1Database, id: string, email: string | null) =>
+  db.batch([
+    db.prepare("DELETE FROM users WHERE id = ?").bind(id),
+    ...(email ? [db.prepare("DELETE FROM email_codes WHERE email = ?").bind(email)] : []),
+  ]);

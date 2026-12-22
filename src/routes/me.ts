@@ -82,8 +82,9 @@ export const me = new Hono<AppEnv>()
   .delete("/", async (c) => {
     const userId = c.get("userId");
     const appleRevoked = await revokeApple(c.env, userId);
+    const email = (await getUserById(c.env.DB, userId))?.email ?? null;
     const objects = await deletePrefix(c.env, userKeyPrefix(userId));
-    await deleteUserRows(c.env.DB, userId);
+    await deleteUserRows(c.env.DB, userId, email);
     console.log(JSON.stringify({ msg: "account deleted", userId, objects, appleRevoked }));
     return c.body(null, 204);
   });
