@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { ApiError } from "./lib/errors";
 import { deleteStaleCodes } from "./lib/email-codes";
-import { privacyPolicyHtml, termsHtml } from "./lib/legal";
+import { isDevelopment } from "./lib/auth";
+import { LEGAL_DRAFT, privacyPolicyHtml, termsHtml } from "./lib/legal";
 import { sweepOrphanedUserObjects, sweepUnattachedObjects } from "./lib/sweep";
 import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
@@ -32,8 +33,9 @@ const legalPage = (html: string) =>
       "Referrer-Policy": "no-referrer",
     },
   });
-app.get("/privacy", () => legalPage(privacyPolicyHtml()));
-app.get("/terms", () => legalPage(termsHtml()));
+// While the text is a draft (LEGAL_DRAFT), only the dev server shows it, so deploys don't publish it early.
+app.get("/privacy", (c) => (LEGAL_DRAFT && !isDevelopment(c.env) ? c.notFound() : legalPage(privacyPolicyHtml())));
+app.get("/terms", (c) => (LEGAL_DRAFT && !isDevelopment(c.env) ? c.notFound() : legalPage(termsHtml())));
 app.route("/auth", auth);
 
 // Authenticated routes: each router applies requireAuth itself.

@@ -1,4 +1,8 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import worker from "../src/index";
+import { LEGAL_DRAFT } from "../src/lib/legal";
 import { CODE_TTL_MS } from "../src/lib/email-codes";
 import { UNATTACHED_MIN_AGE_MS } from "../src/lib/sweep";
 import { BASE } from "./helpers";
@@ -33,5 +37,12 @@ describe("legal pages", () => {
   it("marks what the owner still has to fill in", async () => {
     const { text } = await get("/privacy");
     expect(text).toContain("<mark>[contact email]</mark>");
+  });
+
+  it("is not served in production while it is a draft", async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request(`${BASE}/privacy`), { ...env, ENVIRONMENT: "production" }, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(LEGAL_DRAFT ? 404 : 200);
   });
 });
