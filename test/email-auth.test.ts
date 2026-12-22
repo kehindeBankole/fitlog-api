@@ -104,17 +104,13 @@ describe("email sign-in", () => {
     }
   });
 
-  it("needs a handle for a new account, and a taken handle is a 409 that keeps the code usable", async () => {
+  it("one-step sign-up: a taken handle is a 409 that keeps the code usable", async () => {
     const taken = freshHandle();
     const owner = freshEmail();
     await verify({ email: owner, code: (await start(owner)).json.devCode, handle: taken });
 
     const email = freshEmail();
     const { devCode } = (await start(email)).json;
-    const missing = await verify({ email, code: devCode });
-    expect(missing.status).toBe(400);
-    expect(missing.json.details).toEqual([{ path: "handle", message: "Required for a new account" }]);
-
     const conflict = await verify({ email, code: devCode, handle: taken.toUpperCase() });
     expect(conflict.status).toBe(409);
     expect(conflict.json.details[0].path).toBe("handle");
@@ -197,5 +193,82 @@ describe("email sign-in in production", () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe("code-first sign-up (verify without a handle, then complete)", () => {
+  const complete = (body: Json, headers = ip()) => api("POST", "/auth/email/complete", { body, headers });
+
+  it("checks the code first, then creates the account with the ticket and a handle", async () => {
+    const email = freshEmail();
+    const { devCode } = (await start(email)).json;
+    const wrongFirst = await verify({ email, code: devCode === "000000" ? "111111" : "000000" });
+    expect(wrongFirst.status).toBe(401); // a wrong code shows before any handle is chosen
+
+    const step = await verify({ email, code: devCode });
+    expect(step.status).toBe(200);
+    expect(step.json).toMatchObject({ needsHandle: true });
+    expect(typeof step.json.signupTicket).toBe("string");
+    expect(Date.parse(step.json.expiresAt) - Date.now()).toBeLessThanOrEqual(15 * 60 * 1000);
+    expect(step.json).not.toHaveProperty("token");
+    // The code is spent.
+    expect((await verify({ email, code: devCode })).status).toBe(401);
+
+    const handle = freshHandle();
+    const done = await complete({ signupTicket: step.json.signupTicket, handle, displayName: "Ada" });
+    expect(done.status).toBe(201);
+    expect(done.json.user).toMatchObject({ handle, displayName: "Ada", email: email.trim().toLowerCase() });
+    expect((await api("GET", "/me", { token: done.json.token })).status).toBe(200);
+
+    // Single use: the account exists now.
+    const again = await complete({ signupTicket: step.json.signupTicket, handle: freshHandle() });
+    expect(again.status).toBe(409);
+  });
+
+  it("keeps the ticket usable after a taken or blocked handle", async () => {
+    const taken = freshHandle();
+    const owner = freshEmail();
+    await verify({ email: owner, code: (await start(owner)).json.devCode, handle: taken });
+
+    const email = freshEmail();
+    const ticket = (await verify({ email, code: (await start(email)).json.devCode })).json.signupTicket;
+    const conflict = await complete({ signupTicket: ticket, handle: taken });
+    expect(conflict.status).toBe(409);
+    expect(conflict.json.details[0].path).toBe("handle");
+    expect((await complete({ signupTicket: ticket, handle: "fuck_off" })).status).toBe(400);
+    expect((await complete({ signupTicket: ticket, handle: freshHandle() })).status).toBe(201);
+  });
+
+  it("still counts wrong codes and locks out without a handle", async () => {
+    const email = freshEmail();
+    const { devCode } = (await start(email)).json;
+    const wrong = devCode === "000000" ? "111111" : "000000";
+    for (let i = 0; i < MAX_ATTEMPTS; i++) expect((await verify({ email, code: wrong })).status).toBe(401);
+    const locked = await verify({ email, code: devCode });
+    expect(locked.status).toBe(401);
+    expect(locked.json.error).toBe("Too many wrong codes. Ask for a new one.");
+  });
+
+  it("refuses forged, expired and session tokens as tickets, and a ticket as a session", async () => {
+    const { issueSignupTicket } = await import("../src/lib/signup-ticket");
+    const secret = "test-session-secret-0123456789abcdef";
+    const expired = (await issueSignupTicket("old@example.com", secret, Date.now() - 16 * 60 * 1000)).ticket;
+    const forged = (await issueSignupTicket("x@example.com", "another-secret")).ticket;
+    const session = (await signIn("ticketless")).token;
+    for (const signupTicket of [expired, forged, session, "nope"]) {
+      const res = await complete({ signupTicket, handle: freshHandle() });
+      expect(res.status, signupTicket.slice(0, 12)).toBe(401);
+    }
+    const email = freshEmail();
+    const ticket = (await verify({ email, code: (await start(email)).json.devCode })).json.signupTicket;
+    expect((await api("GET", "/me", { token: ticket })).status).toBe(401);
+  });
+
+  it("signs an existing account straight in, ignoring the missing handle", async () => {
+    const email = freshEmail();
+    await verify({ email, code: (await start(email)).json.devCode, handle: freshHandle() });
+    const res = await verify({ email, code: (await start(email)).json.devCode });
+    expect(res.status).toBe(200);
+    expect(res.json).toHaveProperty("token");
   });
 });

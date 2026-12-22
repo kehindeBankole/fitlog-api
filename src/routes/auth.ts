@@ -10,6 +10,7 @@ import { signInEmail } from "../lib/sign-in-email";
 import { ApiError, badRequest, notFound, unauthorized } from "../lib/errors";
 import { ipRateLimit } from "../lib/rate-limit";
 import { sessionResponse } from "../lib/session-response";
+import { issueSignupTicket, verifySignupTicket } from "../lib/signup-ticket";
 import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_PATTERN, setAppleRefreshToken, type UserRow } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppEnv } from "../types";
@@ -38,8 +39,14 @@ const emailStartBody = z.object({ email });
 const emailVerifyBody = z.object({
   email,
   code,
-  // Required for a new account; ignored when the email already has one.
+  // For a new account: with a handle, creates it in one step; without one, answers needsHandle and a
+  // signupTicket for POST /email/complete. Ignored when the email already has an account.
   handle: handle.optional(),
+  displayName: displayName.optional(),
+});
+const emailCompleteBody = z.object({
+  signupTicket: z.string().min(1).max(2048),
+  handle,
   displayName: displayName.optional(),
 });
 const handleQuery = z.object({ handle: handleFormat });
@@ -92,7 +99,12 @@ export const auth = new Hono<AppEnv>()
       await consumeCode(c.env.DB, body.email);
       return sessionResponse(c, existing, 200);
     }
-    if (!body.handle) throw badRequest("Choose a handle", [{ path: "handle", message: "Required for a new account" }]);
+    if (!body.handle) {
+      // Code first: the code was right, so spend it and hand back a ticket for choosing the handle.
+      await consumeCode(c.env.DB, body.email);
+      const { ticket, expiresAt } = await issueSignupTicket(body.email, c.env.SESSION_SECRET);
+      return c.json({ needsHandle: true, signupTicket: ticket, expiresAt });
+    }
     const created = await createUser(c.env.DB, {
       appleSub: null,
       email: body.email,
@@ -100,6 +112,22 @@ export const auth = new Hono<AppEnv>()
       displayName: body.displayName,
     }); // 409 with details [{ path: "handle" }] if it was taken meanwhile; the code stays valid
     await consumeCode(c.env.DB, body.email);
+    return sessionResponse(c, created, 201);
+  })
+  // Step 3 of the code-first sign-up: the ticket from /email/verify plus the chosen handle.
+  .post("/email/complete", async (c) => {
+    const body = await parseJson(c, emailCompleteBody);
+    const verifiedEmail = await verifySignupTicket(body.signupTicket, c.env.SESSION_SECRET);
+    if (!verifiedEmail) throw unauthorized("That sign-up has expired. Start again.");
+    if (await getUserByEmail(c.env.DB, verifiedEmail)) {
+      throw new ApiError(409, "This email already has an account. Sign in instead.", [{ path: "signupTicket", message: "Already used" }]);
+    }
+    const created = await createUser(c.env.DB, {
+      appleSub: null,
+      email: verifiedEmail,
+      handle: body.handle,
+      displayName: body.displayName,
+    }); // 409 with details [{ path: "handle" }] if taken; the ticket stays valid for another try
     return sessionResponse(c, created, 201);
   })
   // For the sign-up form while the user types. Same rules as PATCH /me; 400 if the format is invalid.

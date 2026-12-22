@@ -150,6 +150,7 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 | GET | `/health` | no |
 | POST | `/auth/email/start` | no |
 | POST | `/auth/email/verify` | no |
+| POST | `/auth/email/complete` | no (signup ticket) |
 | GET | `/auth/handle-available?handle=` | no |
 | POST | `/auth/apple` | no |
 | POST | `/auth/dev` | no, development only |
@@ -216,12 +217,34 @@ Trade-off: `isNewUser` reveals whether an email has an account. Accepted for thi
 { "email": "ada@example.com", "code": "123456", "handle": "ada", "displayName": "Ada" }
 ```
 
-- `handle`: required when the email has no account (same rules as `PATCH /me`); ignored otherwise. `displayName` optional, new accounts only.
-- Response: the same session as `POST /auth/apple`, `{ token, expiresAt, user }`, where `user` is a Me with your email. `201` for a new account, `200` for an existing one.
+Two ways to make a new account:
+
+- **Code first (recommended):** verify without `handle`. A wrong code shows at once, before the user picks a username. For a new email the right code answers `200` `{ "needsHandle": true, "signupTicket": "…", "expiresAt": "…" }` (no session yet), then `POST /auth/email/complete` creates the account.
+- **One step:** verify with `handle` (same rules as `PATCH /me`), which creates the account straight away.
+
+For an email that already has an account, `handle` is ignored and the response is a session either way.
+
+- `displayName` optional, new accounts only.
+- Response with a session: the same as `POST /auth/apple`, `{ token, expiresAt, user }`, where `user` is a Me with your email. `201` for a new account, `200` for an existing one. Tell the two `200`s apart by `needsHandle`.
 - `401` with a message to show: "That code isn't right.", "That code has expired. Ask for a new one." or "Too many wrong codes. Ask for a new one." (after 5 tries, even the right code fails until a new `start`).
-- `400` with `details: [{ "path": "handle" }]` when a new account has no handle.
+- `403` "This account has been suspended for breaking the Terms of use." for a suspended account.
 - `409` with `details: [{ "path": "handle" }]` when the handle was taken since the user chose it. The code stays valid (each try still counts toward the 5), so let the user pick another and verify again.
-- Codes are single use: after a successful verify, the same code is `401`.
+- Codes are single use: after a successful verify (including the code-first `needsHandle` answer), the same code is `401`.
+
+#### POST /auth/email/complete
+
+Step 2 of the code-first sign-up.
+
+```json
+{ "signupTicket": "…", "handle": "ada", "displayName": "Ada" }
+```
+
+- `201`: the session, `{ token, expiresAt, user }`.
+- `409` with `details: [{ "path": "handle" }]` when the handle is taken. The ticket still works: let the user choose another and send it again.
+- `400` for a handle or name that breaks the rules or the word filter (see "Word filter").
+- `401` "That sign-up has expired. Start again." when the ticket is older than 15 minutes or isn't a ticket. Go back to `start`.
+- `409` with `details: [{ "path": "signupTicket" }]` once the ticket has made its account (it is single use). Start again; the email now signs in.
+- The ticket is not a session token, and a session token is not a ticket.
 
 #### GET /auth/handle-available?handle=ada
 
