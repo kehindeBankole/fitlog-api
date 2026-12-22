@@ -12,7 +12,7 @@ describe("content filter", () => {
     "Scunthorpe", "I live in Scunthorpe", "assassin's creed jacket", "class act", "cocktail dress", "Moby Dick",
     "my cat is a pussycat", "hell yeah", "damn, nice", "sniggering", "spicy", "raccoon print", "Dickens", "shiitake",
     "cockpit chic", "therapist", "grape", "Sussex", "hancock", "top 10 looks", "bass player", "glasses", "skunk",
-    "fagioli soup", "Penistone", "arsenal fan", "a b c", "U S A", "", "Ça va ?", "Kiss me 😘",
+    "fagioli soup", "Penistone", "arsenal fan", "a b c", "U S A", "", "Ça va ?", "Kiss me 😘", "Fukushima trip", "fukuoka",
   ])("allows %j", (text) => expect(containsBlockedWords(text)).toBe(false));
 
   it("checks handles as parts and as a whole", () => {
@@ -49,5 +49,23 @@ describe("filter on the API", () => {
       "Your comment has words that aren't allowed on Fitlog.",
     );
     expect((await api("POST", `/outfits/${outfit.id}/comments`, { token: me.token, body: { body: "Cocktail-ready, love it" } })).status).toBe(201);
+  });
+});
+
+describe("joined-word handles on every path (fuckface)", () => {
+  const handles = ["fuckface", "FuckFace", "fuck.face", "fvckface", "phuckface", "fvck_off"];
+
+  it.each(handles)("handle-available refuses %s", async (h) => {
+    expect((await api("GET", `/auth/handle-available?handle=${h}`)).json).toEqual({ available: false, reason: "notAllowed" });
+  });
+
+  it.each(handles)("sign-up and PATCH /me refuse %s", async (h) => {
+    const signUp = await api("POST", "/auth/dev", { body: { handle: h } });
+    expect(signUp.status).toBe(400);
+    expect(signUp.json.details).toEqual([{ path: "handle", message: "That username isn't allowed. Try another." }]);
+    const me = await signIn("renamer");
+    const patch = await api("PATCH", "/me", { token: me.token, body: { handle: h } });
+    expect(patch.status).toBe(400);
+    expect(patch.json.details).toEqual([{ path: "handle", message: "That username isn't allowed. Try another." }]);
   });
 });

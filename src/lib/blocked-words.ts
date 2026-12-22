@@ -19,7 +19,7 @@ export const BLOCKED_WORDS: readonly string[] = [
   "whore", "whores", "slut", "sluts", "slutty",
   "bastard", "bastards",
   "dickhead", "dickheads", "cocksucker", "cocksuckers",
-  "kys",
+  "kys", "fuk", "fuks", "fuking", "fukin", "fuker", "fukers",
   // Slurs
   "nigger", "niggers", "nigga", "niggas",
   "faggot", "faggots", "fag", "fags",
@@ -30,10 +30,10 @@ export const BLOCKED_WORDS: readonly string[] = [
 ];
 
 /** Blocked as the start of a word too ("fucking", "motherfucker"), because no ordinary word starts with them. */
-export const BLOCKED_PREFIXES: readonly string[] = ["fuck", "motherfuck", "nigger", "faggot", "cunt"];
+export const BLOCKED_PREFIXES: readonly string[] = ["fuck", "fvck", "phuck", "motherfuck", "nigger", "faggot", "cunt"];
 
 /** Blocked anywhere, even inside a word with no separators ("ilovefuckingcats"). Only stems that occur in no English word. */
-export const BLOCKED_ANYWHERE: readonly string[] = ["fuck"];
+export const BLOCKED_ANYWHERE: readonly string[] = ["fuck", "fvck", "phuck"];
 
 /** Blocked as consecutive words. */
 export const BLOCKED_PHRASES: readonly string[] = ["kill yourself", "kill urself", "go die"];
