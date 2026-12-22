@@ -6,18 +6,21 @@ const ISSUER = "fitlog-api";
 
 export type Session = { token: string; expiresAt: string };
 
-export async function issueSession(userId: string, secret: string, now = Date.now()): Promise<Session> {
+/** `version`: the user's session_version; POST /me/sessions/revoke bumps it so older tokens fail. */
+export async function issueSession(userId: string, secret: string, { version = 0, now = Date.now() } = {}): Promise<Session> {
   const iat = Math.floor(now / 1000);
   const exp = iat + SESSION_TTL_SECONDS;
-  const token = await sign({ sub: userId, iss: ISSUER, iat, exp }, secret, "HS256");
+  const token = await sign({ sub: userId, iss: ISSUER, iat, exp, sv: version }, secret, "HS256");
   return { token, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-/** Returns the user id for a valid, unexpired session token, or null. */
-export async function verifySession(token: string, secret: string): Promise<string | null> {
+/** Returns the user id and session version of a valid, unexpired token, or null. Tokens from before versions count as 0. */
+export async function verifySession(token: string, secret: string): Promise<{ userId: string; version: number } | null> {
   try {
     const payload = await verify(token, secret, { alg: "HS256", iss: ISSUER });
-    return typeof payload.sub === "string" && payload.sub ? payload.sub : null;
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    const version = payload.sv === undefined ? 0 : payload.sv;
+    return Number.isInteger(version) ? { userId: payload.sub, version: version as number } : null;
   } catch {
     return null;
   }

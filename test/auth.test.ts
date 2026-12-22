@@ -29,7 +29,7 @@ describe("auth middleware", () => {
 
   it("rejects an expired token", async () => {
     const { user } = await signIn();
-    const { token } = await issueSession(user.id, SECRET, Date.now() - 31 * 24 * 3600 * 1000);
+    const { token } = await issueSession(user.id, SECRET, { now: Date.now() - 31 * 24 * 3600 * 1000 });
     expect((await api("GET", "/me", { token })).status).toBe(401);
   });
 

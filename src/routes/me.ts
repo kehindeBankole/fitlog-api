@@ -3,6 +3,7 @@ import { rateLimit } from "../lib/rate-limit";
 import { z } from "zod";
 import { appleKeyConfig, openRefreshToken, revokeRefreshToken } from "../lib/apple-tokens";
 import { requireAuth } from "../lib/auth";
+import { sessionResponse } from "../lib/session-response";
 import { decodeCursor, paginate } from "../lib/cursor";
 import { badRequest, notFound } from "../lib/errors";
 import type { OutfitRow } from "../lib/outfits";
@@ -114,6 +115,15 @@ export const me = new Hono<AppEnv>()
   // Revocation is best effort: Apple being down must not block deleting the account.
   // Objects go first: if R2 fails, the account still exists and the app can retry.
   // Once the row is gone, existing session tokens stop working (auth checks the user exists).
+  // "Sign out everywhere": every token issued before this stops working (401). Returns a fresh
+  // session for the device that asked, so it stays signed in.
+  .post("/sessions/revoke", rateLimit("WRITE_LIMITER"), async (c) => {
+    const user = await c.env.DB.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ? RETURNING *")
+      .bind(c.get("userId"))
+      .first<UserRow>();
+    if (!user) throw notFound();
+    return sessionResponse(c, user, 200);
+  })
   .delete("/", async (c) => {
     const userId = c.get("userId");
     const appleRevoked = await revokeApple(c.env, userId);

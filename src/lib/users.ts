@@ -13,6 +13,8 @@ export type UserRow = {
   email: string | null;
   /** Set when reports hid the account (src/lib/moderation.ts). Never in UserJson. */
   hidden_at?: string | null;
+  /** Bumped by POST /me/sessions/revoke; tokens carry it as `sv`. 0 for new users (column default). */
+  session_version?: number;
 };
 
 export type UserJson = {

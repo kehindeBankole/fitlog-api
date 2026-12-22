@@ -301,6 +301,14 @@ Change your handle, display name and/or profile photo (the handle picker and pro
 
 Response `200`: the updated Me. Errors: `400` invalid field or empty body, or `avatarKey` that isn't your uploaded avatar (`details[0].path` is `avatarKey`), `409` `{ "error": "That handle is taken." }`.
 
+### POST /me/sessions/revoke
+
+"Sign out of all devices". No body. Every session token issued before this call stops working at once: other devices get `401` on their next request and must sign in again. The device that asked gets a fresh session, so it stays signed in.
+
+Response `200`: the same shape as sign-in, `{ "token": "…", "expiresAt": "…", "user": Me }`. Replace the stored token with this one. Errors: `401`, `429` (write limit).
+
+Normal sign-out stays on the device: forget the token. Use this when a phone is lost or the user wants every other device signed out.
+
 ### DELETE /me
 
 Deletes the account permanently (PRD §9). There is no undo, so confirm in the app first. No body.

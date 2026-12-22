@@ -12,13 +12,14 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   if (!match) throw unauthorized("Missing bearer token");
 
-  const userId = await verifySession(match[1]!, c.env.SESSION_SECRET);
-  if (!userId) throw unauthorized("Invalid or expired session");
+  const session = await verifySession(match[1]!, c.env.SESSION_SECRET);
+  if (!session) throw unauthorized("Invalid or expired session");
 
-  const user = await getUserById(c.env.DB, userId);
-  if (!user) throw unauthorized("Invalid or expired session");
+  // A deleted user, or a token from before "sign out everywhere", is refused the same way.
+  const user = await getUserById(c.env.DB, session.userId);
+  if (!user || (user.session_version ?? 0) !== session.version) throw unauthorized("Invalid or expired session");
 
-  c.set("userId", userId);
+  c.set("userId", session.userId);
   await next();
 });
 

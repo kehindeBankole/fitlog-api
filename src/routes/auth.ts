@@ -8,11 +8,10 @@ import { emailSender } from "../lib/email-sender";
 import { signInEmail } from "../lib/sign-in-email";
 import { ApiError, badRequest, notFound, unauthorized } from "../lib/errors";
 import { ipRateLimit } from "../lib/rate-limit";
-import { issueSession } from "../lib/session";
-import { maybeSignedUrl } from "../lib/storage";
-import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_PATTERN, setAppleRefreshToken, toMeJson, type UserRow } from "../lib/users";
+import { sessionResponse } from "../lib/session-response";
+import { createUser, getUserByAppleSub, getUserByEmail, getUserByHandle, HANDLE_PATTERN, setAppleRefreshToken, type UserRow } from "../lib/users";
 import { parseJson, parseQuery } from "../lib/validation";
-import type { AppContext, AppEnv } from "../types";
+import type { AppEnv } from "../types";
 
 const handle = z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "3-30 chars: a-z, 0-9, _ or .");
 
@@ -53,12 +52,6 @@ async function storeAppleRefreshToken(env: Env, user: UserRow, code: string, app
   if (!config) return;
   const refreshToken = await exchangeAuthorizationCode(config, code, appleSub);
   if (refreshToken) await setAppleRefreshToken(env.DB, user.id, await sealRefreshToken(refreshToken, env));
-}
-
-async function sessionResponse(c: AppContext, user: UserRow, status: 200 | 201) {
-  const session = await issueSession(user.id, c.env.SESSION_SECRET);
-  const avatarUrl = await maybeSignedUrl(c, user.avatar_key);
-  return c.json({ token: session.token, expiresAt: session.expiresAt, user: toMeJson(user, avatarUrl) }, status);
 }
 
 export const auth = new Hono<AppEnv>()
