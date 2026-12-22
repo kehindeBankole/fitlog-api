@@ -155,7 +155,7 @@ describe("email sign-in in production", () => {
   it("is 503 when email isn't configured, and 502 when sending fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect((await prodCall("/auth/email/start", { email: freshEmail() }, { EMAIL: undefined, EMAIL_FROM: undefined })).status).toBe(503);
+      expect((await prodCall("/auth/email/start", { email: freshEmail() }, { EMAIL: undefined, EMAIL_FROM: undefined } as unknown as Partial<Env>)).status).toBe(503);
       const failing = { send: async () => { throw new Error("E_SENDER_DOMAIN_NOT_AVAILABLE"); } } as unknown as SendEmail;
       const res = await prodCall("/auth/email/start", { email: freshEmail() }, { EMAIL: failing, EMAIL_FROM: "x@fitlog.test" });
       expect(res.status).toBe(502);

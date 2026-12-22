@@ -46,8 +46,14 @@
     "ENVIRONMENT": "production",
     "APPLE_BUNDLE_ID": "com.kehinde.fitlog",
     "R2_ACCOUNT_ID": "7507fe264eca4504f62ee0ff30a739ae",
-    "R2_BUCKET_NAME": "fitlog-images"
+    "R2_BUCKET_NAME": "fitlog-images",
+    // Sign-in emails (src/lib/email-sender.ts). The subdomain is onboarded for Email Sending;
+    // the apex domain keeps its own Email Routing.
+    "EMAIL_FROM": "Fitlog <login@fitlog.kennybanks.dev>"
   },
+
+  // Cloudflare Email Service. Can only send as the address above.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["login@fitlog.kennybanks.dev"] }],
 
   // Set with `wrangler secret put` before deploying; locally they come from .dev.vars.
   "secrets": {
