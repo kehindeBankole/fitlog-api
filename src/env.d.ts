@@ -11,6 +11,8 @@ interface OptionalAppleSecrets {
   APPLE_PRIVATE_KEY?: string;
   /** Bearer secret for /admin/* (moderation unhide). Unset: /admin answers 404. */
   ADMIN_SECRET?: string;
+  /** Where each new report is emailed (a secret, so the address stays out of the public repo). Unset: reports are stored, not emailed. */
+  MODERATION_EMAIL?: string;
 }
 
 declare global {

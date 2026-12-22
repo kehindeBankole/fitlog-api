@@ -9,3 +9,5 @@ R2_SECRET_ACCESS_KEY=
 # APPLE_TEAM_ID=
 # APPLE_KEY_ID=
 # APPLE_PRIVATE_KEY=
+# Optional: where report emails go. Unset locally: reports are stored, not emailed.
+# MODERATION_EMAIL=
