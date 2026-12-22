@@ -34,14 +34,15 @@ Every error is JSON with an `error` string. Validation errors also include `deta
 | Status | When |
 |---|---|
 | 400 | Body is not JSON, fails validation, references an unknown item, or uses an upload key that is not yours |
-| 401 | Missing, invalid or expired session token, or invalid Apple identity token. Sign in again. |
+| 401 | Missing, invalid or expired session token, invalid Apple identity token, or a wrong, expired or locked email code. |
 | 403 | Dev upload URL has a bad or expired signature |
 | 404 | Route does not exist, or the outfit/item does not exist **or belongs to someone else** |
-| 409 | Handle already taken, or a client-supplied id is already used by another user |
-| 429 | Rate limit hit (comments, likes, follows). Wait for the `Retry-After` seconds (60). |
+| 409 | Handle (or email) already taken, or a client-supplied id is already used by another user. Sign-up conflicts name the field: `details: [{ "path": "handle" }]` |
+| 429 | Rate limit hit (comments, likes, follows, email sign-in per IP). Wait for the `Retry-After` seconds (60). Also: more than 5 email codes for one address in an hour. |
 | 413 / 411 | Dev upload too large (20 MB) / missing `Content-Length` |
 | 500 | Server error |
-| 502 | Could not reach Apple to verify the token |
+| 502 | Could not reach Apple to verify the token, or the sign-in email could not be sent |
+| 503 | Email sign-in is not set up on this server yet |
 
 ## Objects
 
@@ -136,6 +137,9 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/health` | no |
+| POST | `/auth/email/start` | no |
+| POST | `/auth/email/verify` | no |
+| GET | `/auth/handle-available?handle=` | no |
 | POST | `/auth/apple` | no |
 | POST | `/auth/dev` | no, development only |
 | GET / PATCH / DELETE | `/me` | yes |
@@ -166,6 +170,51 @@ The Outfit is unchanged; feed-only data sits next to it. `publishedAt` is when t
 ### GET /health
 
 `200` → `{ "ok": true }`
+
+---
+
+### Email sign-in
+
+Sign-up and sign-in are the same two steps: email → 6-digit code. The app asks for a handle in between only when `isNewUser` is true. All three routes are limited to 30 requests a minute per IP.
+
+Emails are normalised (trimmed, lowercased), so `Ada@Example.com` and `ada@example.com` are one account. The email is private: it never appears in User objects.
+
+#### POST /auth/email/start
+
+```json
+{ "email": "ada@example.com" }
+```
+
+Emails a code and returns `200`:
+
+```json
+{ "isNewUser": true }
+```
+
+- The code is 6 digits, lasts **10 minutes** and allows **5** verify attempts. A new `start` replaces the previous code.
+- At most 5 codes per email per hour; the 6th is `429` "Too many codes for this email. Try again in an hour."
+- `isNewUser: true`: no account has this email, so show the handle step before the code.
+- **Development only** (`ENVIRONMENT=development`): nothing is sent. The code is printed in the `wrangler dev` log and returned as `"devCode": "123456"`, so the simulator flow works without email.
+- Errors: `400` invalid email, `429`, `502` the email could not be sent, `503` email sending is not set up (production without the `EMAIL` binding).
+
+Trade-off: `isNewUser` reveals whether an email has an account. Accepted for this app.
+
+#### POST /auth/email/verify
+
+```json
+{ "email": "ada@example.com", "code": "123456", "handle": "ada", "displayName": "Ada" }
+```
+
+- `handle`: required when the email has no account (same rules as `PATCH /me`); ignored otherwise. `displayName` optional, new accounts only.
+- Response: the same session as `POST /auth/apple`, `{ token, expiresAt, user }`. `201` for a new account, `200` for an existing one.
+- `401` with a message to show: "That code isn't right.", "That code has expired. Ask for a new one." or "Too many wrong codes. Ask for a new one." (after 5 tries, even the right code fails until a new `start`).
+- `400` with `details: [{ "path": "handle" }]` when a new account has no handle.
+- `409` with `details: [{ "path": "handle" }]` when the handle was taken since the user chose it. The code stays valid (each try still counts toward the 5), so let the user pick another and verify again.
+- Codes are single use: after a successful verify, the same code is `401`.
+
+#### GET /auth/handle-available?handle=ada
+
+`200` → `{ "available": true }`. Case-insensitive. `400` if the handle breaks the rules (3–30 characters: a–z, 0–9, `_` or `.`), so check the format in the app first and call this only for valid input.
 
 ---
 

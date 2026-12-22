@@ -30,7 +30,9 @@
   "ratelimits": [
     { "name": "COMMENT_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
     { "name": "LIKE_LIMITER", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "FOLLOW_LIMITER", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } }
+    { "name": "FOLLOW_LIMITER", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+    // Per IP on /auth/email/* and /auth/handle-available (src/lib/rate-limit.ts ipRateLimit).
+    { "name": "AUTH_IP_LIMITER", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } }
   ],
 
   // Daily 03:17 UTC: delete R2 objects of deleted accounts (src/lib/sweep.ts). Runs only once deployed;

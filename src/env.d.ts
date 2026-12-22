@@ -11,9 +11,17 @@ interface OptionalAppleSecrets {
   APPLE_PRIVATE_KEY?: string;
 }
 
+/** Email sign-in delivery. Unset until the sending domain is onboarded (docs/DEPLOY.md, "Email sign-in"). */
+interface OptionalEmailConfig {
+  /** Cloudflare Email Service `send_email` binding. */
+  EMAIL?: SendEmail;
+  /** Sender, e.g. "Fitlog <login@example.com>", on the onboarded domain. */
+  EMAIL_FROM?: string;
+}
+
 declare global {
-  interface Env extends OptionalAppleSecrets {}
+  interface Env extends OptionalAppleSecrets, OptionalEmailConfig {}
   namespace Cloudflare {
-    interface Env extends OptionalAppleSecrets {}
+    interface Env extends OptionalAppleSecrets, OptionalEmailConfig {}
   }
 }

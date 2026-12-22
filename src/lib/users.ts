@@ -9,6 +9,8 @@ export type UserRow = {
   created_at: string;
   /** Sealed Apple refresh token (src/lib/secret-box.ts); never leaves the server. */
   apple_refresh_token: string | null;
+  /** Normalised (trimmed, lowercased). Private: never in UserJson. */
+  email: string | null;
 };
 
 export type UserJson = {
@@ -34,7 +36,7 @@ const randomHandle = () => `user_${crypto.randomUUID().replace(/-/g, "").slice(0
 
 export async function createUser(
   db: D1Database,
-  input: { appleSub: string | null; handle?: string; displayName?: string | null },
+  input: { appleSub: string | null; handle?: string; displayName?: string | null; email?: string },
 ): Promise<UserRow> {
   const row: UserRow = {
     id: crypto.randomUUID(),
@@ -44,13 +46,14 @@ export async function createUser(
     avatar_key: null,
     created_at: new Date().toISOString(),
     apple_refresh_token: null,
+    email: input.email ?? null,
   };
   try {
     await db
       .prepare(
-        "INSERT INTO users (id, apple_sub, handle, display_name, avatar_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO users (id, apple_sub, handle, display_name, avatar_key, created_at, email) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(row.id, row.apple_sub, row.handle, row.display_name, row.avatar_key, row.created_at)
+      .bind(row.id, row.apple_sub, row.handle, row.display_name, row.avatar_key, row.created_at, row.email)
       .run();
   } catch (err) {
     throw handleConflict(err);
@@ -58,8 +61,19 @@ export async function createUser(
   return row;
 }
 
-const handleConflict = (err: unknown) =>
-  String(err).includes("UNIQUE constraint failed: users.handle") ? new ApiError(409, "That handle is taken.") : err;
+const handleConflict = (err: unknown) => {
+  const text = String(err);
+  if (text.includes("UNIQUE constraint failed: users.handle")) {
+    return new ApiError(409, "That handle is taken.", [{ path: "handle", message: "That handle is taken." }]);
+  }
+  if (text.includes("UNIQUE constraint failed: users.email")) {
+    return new ApiError(409, "That email already has an account.", [{ path: "email", message: "That email already has an account." }]);
+  }
+  return err;
+};
+
+export const getUserByEmail = (db: D1Database, email: string) =>
+  db.prepare("SELECT * FROM users WHERE email = ?").bind(email).first<UserRow>();
 
 export const setAppleRefreshToken = (db: D1Database, id: string, sealed: string | null) =>
   db.prepare("UPDATE users SET apple_refresh_token = ? WHERE id = ?").bind(sealed, id).run();
