@@ -521,6 +521,18 @@ Response `204`. Removes the item from every outfit it was linked to, and deletes
 
 Exact handle lookup (case-insensitive), so people can find each other. Response `200`: a Profile. `404` if no such handle. `400` if `handle` is missing or invalid.
 
+### GET /users/search?q=ad
+
+Find People. Accounts whose handle starts with `q`, or whose display name has a word starting with `q` (case-insensitive; a leading `@` is ignored). Handle matches come first (an exact handle at the top), then name matches. Leaves out you, hidden accounts and anyone you blocked or who blocked you.
+
+`q`: 1 to 30 characters. `limit`: 1 to 20, default 20. There is no paging: refine the query instead.
+
+```json
+{ "users": [ /* Profile */ ] }
+```
+
+Errors: `400` empty or too long `q`.
+
 ### GET /users/:id
 
 Response `200`: a Profile.

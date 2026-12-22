@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { decodeCursor } from "../lib/cursor";
 import { ApiError, badRequest, notFound } from "../lib/errors";
-import { blockState, canOpenProfile, type BlockState } from "../lib/moderation";
+import { blockState, canOpenProfile, userVisibleSql, type BlockState } from "../lib/moderation";
 import { listOutfits, outfitsToJson } from "../lib/outfits";
 import { idParam } from "../lib/params";
 import { rateLimit } from "../lib/rate-limit";
@@ -19,6 +19,22 @@ const outfitsQuery = z.object({
 });
 
 const lookupQuery = z.object({ handle: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, "Invalid handle") });
+
+const searchQuery = z.object({
+  // A leading "@" is ignored, so pasting "@ada" works.
+  q: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => v.replace(/^@/, ""))
+    .pipe(z.string().min(1, "Type at least one character").max(30)),
+  limit: z.coerce.number().int().min(1).max(20).default(20),
+});
+
+/** LIKE pattern for "starts with": escapes the wildcards, since handles can contain "_". */
+const likePrefix = (s: string) => `${s.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+type SearchRow = UserRow & { followers: number; following: number; is_following: number };
 
 async function profile(c: AppContext, user: UserRow, blocks?: BlockState) {
   const [avatarUrl, counts, state] = await Promise.all([
@@ -48,6 +64,37 @@ async function targetUser(c: AppContext): Promise<UserRow> {
 
 export const users = new Hono<AppEnv>()
   .use(requireAuth)
+  // Find People: handles starting with q, or display names with a word starting with q. Up to 20,
+  // handle matches first (exact, then shortest), then names. Leaves out me, hidden accounts and blocks either way.
+  // Registered before /:id so "search" isn't read as an id.
+  .get("/search", async (c) => {
+    const { q, limit } = parseQuery(c, searchQuery);
+    const me = c.get("userId");
+    const { results } = await c.env.DB.prepare(
+      `SELECT u.*,
+         (SELECT COUNT(*) FROM follows WHERE followee_id = u.id) AS followers,
+         (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) AS following,
+         EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = u.id) AS is_following
+       FROM users u
+       WHERE u.id != ?1 AND ${userVisibleSql("u.id", "?1")}
+         AND ((u.handle >= ?2 AND u.handle < ?3) OR (' ' || lower(u.display_name)) LIKE ?4 ESCAPE '\\')
+       ORDER BY u.handle = ?2 DESC, (u.handle >= ?2 AND u.handle < ?3) DESC, length(u.handle), u.handle
+       LIMIT ?5`,
+    )
+      // Handles are lowercase, so a range on the unique index finds the prefix without LIKE.
+      .bind(me, q, `${q}\uffff`, `% ${likePrefix(q)}`, limit)
+      .all<SearchRow>();
+    const users = await Promise.all(
+      results.map(async (u) => ({
+        user: toUserJson(u, await maybeSignedUrl(c, u.avatar_key)),
+        followerCount: u.followers,
+        followingCount: u.following,
+        isFollowing: u.is_following === 1,
+        blockedByMe: false, // blocked accounts are never in results
+      })),
+    );
+    return c.json({ users });
+  })
   // Exact handle lookup, so people can find each other to follow.
   .get("/", async (c) => {
     const { handle } = parseQuery(c, lookupQuery);
