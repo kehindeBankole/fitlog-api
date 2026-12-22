@@ -256,7 +256,7 @@ A handle with a blocked word (see "Word filter") answers `{ "available": false, 
 
 ### POST /auth/apple
 
-Exchange a Sign in with Apple identity token for a Fitlog session. The token's `aud` must be the bundle id `com.kehinde.fitlog`.
+Exchange a Sign in with Apple identity token for a Fitlog session. The token's `aud` must be the bundle id (`APPLE_BUNDLE_ID` in `wrangler.jsonc`).
 
 **Nonce (required).** Before showing the Apple sheet, the app makes a random string (the raw nonce) and sets `request.nonce` to its SHA-256 as lowercase hex. Apple copies that hash into the token's `nonce` claim. Send the raw nonce here; the server hashes it and compares. A token without a matching nonce is rejected with `401`, so a captured token cannot be replayed. In the app, use `AppleNonce` (`raw` here, `hashed` on the request).
 

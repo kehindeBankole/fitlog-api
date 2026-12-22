@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Checks that R2 enforces the size and type a presigned upload URL was signed for.
-# Usage: FITLOG_TOKEN=<session token> scripts/check-upload-limits.sh https://fitlog-api.bankolek1.workers.dev
+# Usage: FITLOG_TOKEN=<session token> scripts/check-upload-limits.sh https://<your-worker>.workers.dev
 # The token is read from the environment so it never appears in shell history or process lists.
 # Leaves one 3-byte unattached object, which the daily sweep deletes after 24 hours.
 API=${1:?base url}
