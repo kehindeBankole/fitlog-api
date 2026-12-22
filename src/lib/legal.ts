@@ -81,7 +81,7 @@ export function privacyPolicyHtml(): string {
 <h3>Your account</h3>
 <ul>
   <li><strong>Email address</strong>, if you sign in with email. It is used to send your sign-in codes and to find your account. Other people never see it.</li>
-  <li><strong>Username and display name</strong>, which you choose. Other people on Fitlog can see them.</li>
+  <li><strong>Username</strong>, which you choose, and an optional <strong>display name</strong>, which can be your real name or anything else. Other people on Fitlog can see both.</li>
   <li><strong>Profile photo</strong>, if you add one. Other people on Fitlog can see it.</li>
   <li><strong>Sign in with Apple</strong>, if you use it: Apple gives Fitlog an identifier for your account. Fitlog does not store the email Apple shares, and keeps a token from Apple only so that it can tell Apple when you delete your account.</li>
 </ul>
