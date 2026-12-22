@@ -17,7 +17,7 @@ describe("content filter", () => {
 
   it("checks handles as parts and as a whole", () => {
     for (const h of ["fuck_you", "big.shit", "xfuckx", "the_c_u_n_t", "n1gger", "shithead99"]) expect(isAllowedHandle(h), h).toBe(false);
-    for (const h of ["scunthorpe_fc", "ada", "ada.lovelace", "class_act", "cocktail.hour", "dick_tracy", "the_assassin"]) {
+    for (const h of ["scunthorpe_fc", "ada_b", "ada.lovelace", "class_act", "cocktail.hour", "dick_tracy", "the_assassin"]) {
       expect(isAllowedHandle(h), h).toBe(true);
     }
   });

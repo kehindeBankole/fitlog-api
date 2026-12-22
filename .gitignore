@@ -3,3 +3,6 @@ node_modules/
 .dev.vars*
 !.dev.vars.example
 .DS_Store
+
+# Internal docs kept local only (product plan, deploy runbook, App Store answers)
+private/

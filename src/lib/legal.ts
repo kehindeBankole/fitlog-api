@@ -4,7 +4,7 @@
  * Every fact here describes what this code and the iOS app actually do. Numbers come from the
  * constants that enforce them, so the text can't drift from the behaviour. When you change what
  * Fitlog collects, change this file in the same commit, and the App Privacy answers in
- * docs/PRIVACY-LABEL.md.
+ * the App Store privacy answers.
  *
  * Placeholders in [square brackets] are for the owner to fill in before publishing.
  * Not legal advice: have it reviewed for the countries you launch in.

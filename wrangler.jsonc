@@ -59,7 +59,7 @@
     // Sign-in emails (src/lib/email-sender.ts). The subdomain is onboarded for Email Sending;
     // the apex domain keeps its own Email Routing.
     "EMAIL_FROM": "Fitlog <login@fitlog.kennybanks.dev>"
-    // MODERATION_EMAIL (where reports are emailed) is a secret, kept out of this public repo: see docs/DEPLOY.md.
+    // MODERATION_EMAIL (where reports are emailed) is a secret, kept out of this public repo: set it with `wrangler secret put MODERATION_EMAIL`.
   },
 
   // Cloudflare Email Service. Can only send as the address above.

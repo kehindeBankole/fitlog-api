@@ -3,8 +3,7 @@
 The backend for the Fitlog iOS app: accounts, outfit and closet sync, image uploads, follows, feed, likes, comments and saves. It runs on Cloudflare Workers (Hono + TypeScript), with D1 for data and R2 for images.
 
 - **API contract:** [docs/API.md](docs/API.md), every endpoint, object and error.
-- **Going live:** [docs/DEPLOY.md](docs/DEPLOY.md), what's set up on Cloudflare, what's left, and how to deploy, roll back and rotate secrets.
-- **Product scope:** [PRD.md](PRD.md).
+- **Going live:** the deploy runbook is kept outside this repo; what's set up on Cloudflare, what's left, and how to deploy, roll back and rotate secrets.
 
 ## Run locally (2 min)
 
@@ -45,5 +44,5 @@ Apple's servers are stubbed in the tests, so no network is needed.
 ## Configuration
 
 - `wrangler.jsonc`: bindings (D1 `DB`, R2 `BUCKET`, rate limiters), vars and the daily cleanup cron.
-- Secrets: `SESSION_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` are required in production. The Apple key secrets are optional (see DEPLOY.md). Never commit them; locally they live in the gitignored `.dev.vars`.
+- Secrets: `SESSION_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` are required in production. The Apple key secrets are optional. Never commit them; locally they live in the gitignored `.dev.vars`.
 - After changing bindings: `npm run types` regenerates `worker-configuration.d.ts`.

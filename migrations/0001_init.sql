@@ -1,4 +1,4 @@
--- Fitlog initial schema. See PRD.md section 8.
+-- Fitlog initial schema.
 -- ids are text UUIDs; timestamps are ISO-8601 UTC text; *_key columns hold R2 object keys.
 
 CREATE TABLE users (
