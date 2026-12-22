@@ -5,7 +5,7 @@ import { ApiError, badRequest, notFound } from "../lib/errors";
 import { ownedItemIds } from "../lib/items";
 import { decodeCursor } from "../lib/cursor";
 import { getOutfit, listOutfits, outfitsToJson, outfitToJson, type OutfitRow } from "../lib/outfits";
-import { assertOwnedKeys, idParam, objectKey } from "../lib/params";
+import { assertKeysUnused, assertOwnedKeys, idParam, objectKey } from "../lib/params";
 import { deleteObjects } from "../lib/storage";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
@@ -87,6 +87,7 @@ export const outfits = new Hono<AppEnv>()
       if (existing.user_id !== userId) throw new ApiError(409, "Outfit id already in use");
       return c.json(await outfitToJson(c, existing), 200);
     }
+    await assertKeysUnused(c.env.DB, userId, id, { photoKey: body.photoKey, cutoutKey: body.cutoutKey });
 
     const now = new Date().toISOString();
     const row: OutfitRow = {
@@ -117,6 +118,7 @@ export const outfits = new Hono<AppEnv>()
     const outfit = await ownedOutfit(c);
     const body = await parseJson(c, patchBody);
     assertOwnedKeys(c.get("userId"), { photoKey: body.photoKey, cutoutKey: body.cutoutKey });
+    await assertKeysUnused(c.env.DB, c.get("userId"), outfit.id, { photoKey: body.photoKey, cutoutKey: body.cutoutKey });
 
     const pick = <T,>(value: T | undefined, current: T) => (value !== undefined ? value : current);
     const updated: OutfitRow = {

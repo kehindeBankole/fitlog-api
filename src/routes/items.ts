@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { ApiError, notFound } from "../lib/errors";
 import { CATEGORIES, getItem, listItems, toItemJson, type ItemRow } from "../lib/items";
-import { assertOwnedKeys, idParam, objectKey } from "../lib/params";
+import { assertKeysUnused, assertOwnedKeys, idParam, objectKey } from "../lib/params";
 import { deleteObjects } from "../lib/storage";
 import { parseJson, parseQuery } from "../lib/validation";
 import type { AppContext, AppEnv } from "../types";
@@ -50,6 +50,7 @@ export const items = new Hono<AppEnv>()
       if (existing.user_id !== userId) throw new ApiError(409, "Item id already in use");
       return c.json(await toItemJson(c, existing), 200);
     }
+    await assertKeysUnused(c.env.DB, userId, id, { imageKey: body.imageKey });
 
     const row: ItemRow = {
       id,
@@ -72,6 +73,7 @@ export const items = new Hono<AppEnv>()
     const item = await ownedItem(c);
     const body = await parseJson(c, patchBody);
     assertOwnedKeys(c.get("userId"), { imageKey: body.imageKey });
+    await assertKeysUnused(c.env.DB, c.get("userId"), item.id, { imageKey: body.imageKey });
 
     const updated: ItemRow = {
       ...item,

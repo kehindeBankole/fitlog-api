@@ -148,3 +148,52 @@ describe("outfit ownership", () => {
     expect((await api("GET", "/items", { token: bob.token })).json.items.map((i: Json) => i.id)).not.toContain(aliceItem.id);
   });
 });
+
+describe("upload keys: one kind per field, one row per object", () => {
+  const badKey = (res: { status: number; json: Json }, path: string, message: string) => {
+    expect(res.status).toBe(400);
+    expect(res.json.details).toEqual([{ path, message }]);
+  };
+
+  it("takes only the matching kind of slot in each field", async () => {
+    const me = await signIn("kinds");
+    const slots = await uploadSlots(me.token, 1);
+    const avatar = (await api("POST", "/uploads/avatar", { token: me.token, body: { bytes: 1 } })).json.avatar.key;
+    const outfit = (body: Json) => api("POST", "/outfits", { token: me.token, body: { wornOn: "2026-12-22", ...body } });
+    const item = (imageKey: string) => api("POST", "/items", { token: me.token, body: { name: "Tee", category: "top", imageKey } });
+
+    badKey(await outfit({ photoKey: slots.cutout.key }), "photoKey", "Wrong kind of upload key");
+    badKey(await outfit({ photoKey: avatar }), "photoKey", "Wrong kind of upload key");
+    badKey(await outfit({ cutoutKey: slots.itemImages[0].key }), "cutoutKey", "Wrong kind of upload key");
+    badKey(await item(slots.photo.key), "imageKey", "Wrong kind of upload key");
+    badKey(await item(`users/${me.user.id}/x-item0.png.jpg`), "imageKey", "Wrong kind of upload key");
+    expect((await outfit({ photoKey: slots.photo.key, cutoutKey: slots.cutout.key })).status).toBe(201);
+    expect((await item(slots.itemImages[0].key)).status).toBe(201);
+  });
+
+  it("refuses a key another outfit or item already uses, on create and on PATCH", async () => {
+    const me = await signIn("reuse");
+    const slots = await uploadSlots(me.token, 1);
+    const id = crypto.randomUUID();
+    const first = { id, wornOn: "2026-12-22", photoKey: slots.photo.key, cutoutKey: slots.cutout.key };
+    expect((await api("POST", "/outfits", { token: me.token, body: first })).status).toBe(201);
+    // A retry of the same create (same id) is still fine.
+    expect((await api("POST", "/outfits", { token: me.token, body: first })).status).toBe(200);
+    // Re-sending its own keys in a PATCH is fine too.
+    expect((await api("PATCH", `/outfits/${id}`, { token: me.token, body: { photoKey: slots.photo.key } })).status).toBe(200);
+
+    badKey(await api("POST", "/outfits", { token: me.token, body: { wornOn: "2026-12-23", photoKey: slots.photo.key } }), "photoKey", "Upload key already used");
+    const other = (await api("POST", "/outfits", { token: me.token, body: { wornOn: "2026-12-23" } })).json;
+    badKey(await api("PATCH", `/outfits/${other.id}`, { token: me.token, body: { cutoutKey: slots.cutout.key } }), "cutoutKey", "Upload key already used");
+
+    const tee = { name: "Tee", category: "top", imageKey: slots.itemImages[0].key };
+    expect((await api("POST", "/items", { token: me.token, body: tee })).status).toBe(201);
+    badKey(await api("POST", "/items", { token: me.token, body: tee }), "imageKey", "Upload key already used");
+    const plain = (await api("POST", "/items", { token: me.token, body: { name: "Hat", category: "accessory" } })).json;
+    badKey(await api("PATCH", `/items/${plain.id}`, { token: me.token, body: { imageKey: tee.imageKey } }), "imageKey", "Upload key already used");
+
+    // Deleting the second outfit can no longer take the first one's photo with it.
+    expect((await api("DELETE", `/outfits/${other.id}`, { token: me.token })).status).toBe(204);
+    expect((await api("GET", `/outfits/${id}`, { token: me.token })).json.photoUrl).not.toBeNull();
+  });
+});

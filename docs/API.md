@@ -362,6 +362,8 @@ Content-Length: <bytes>
 - Photo is JPEG; cutout and item crops are PNG (they need transparency).
 - In production the URLs point at R2 directly. In local dev (no R2 keys) they point at this Worker (`/uploads/<key>?expires=…&sig=…`). The client code is the same.
 - Keys can only be used by the user who requested them (`400 Unknown upload key` otherwise). Unused slots cost nothing.
+- Each key goes in its own kind of field: a `photo` slot in `photoKey`, a `cutout` slot in `cutoutKey`, an `itemImages` slot in an item's `imageKey`, an `avatar` slot in `avatarKey`. Anything else is `400 Wrong kind of upload key`.
+- One key, one outfit or item: a key another of your outfits or items already uses is `400 Upload key already used` (retrying the same create, or re-sending a row's own key in a PATCH, is fine). Deleting a row deletes its images, so sharing would break the other row.
 - An uploaded file that no outfit, item or profile photo uses is deleted after 24 hours (daily cleanup). Attach it with `POST /outfits`, `POST /items`, `PATCH /outfits/:id`, `PATCH /items/:id` or `PATCH /me` soon after uploading.
 
 ### POST /uploads/avatar
