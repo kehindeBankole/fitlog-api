@@ -147,6 +147,9 @@ describe("email sign-in in production", () => {
     expect(sent[0]).toMatchObject({ from: "Fitlog <login@fitlog.test>", to: email.trim().toLowerCase() });
     const code = /(\d{6}) is your Fitlog code/.exec(sent[0]!.subject)![1]!;
     expect(sent[0]!.text).toContain(code);
+    // The code is in the HTML body twice: the hidden preheader and the large display line.
+    expect(sent[0]!.html.split(code).length - 1).toBeGreaterThanOrEqual(2);
+    expect(sent[0]!.html).toContain("Didot");
 
     const ok = await prodCall("/auth/email/verify", { email, code, handle: freshHandle() }, {});
     expect(ok.status).toBe(201);

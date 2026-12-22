@@ -5,6 +5,7 @@ import { appleKeyConfig, exchangeAuthorizationCode, sealRefreshToken } from "../
 import { isDevelopment } from "../lib/auth";
 import { checkCode, consumeCode, issueCode } from "../lib/email-codes";
 import { emailSender } from "../lib/email-sender";
+import { signInEmail } from "../lib/sign-in-email";
 import { ApiError, badRequest, notFound, unauthorized } from "../lib/errors";
 import { ipRateLimit } from "../lib/rate-limit";
 import { issueSession } from "../lib/session";
@@ -40,12 +41,6 @@ const emailVerifyBody = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
 });
 const handleQuery = z.object({ handle });
-
-const signInEmail = (codeText: string) => ({
-  subject: `${codeText} is your Fitlog code`,
-  text: `Your Fitlog sign-in code is ${codeText}.\n\nIt expires in 10 minutes. If you didn't ask for it, ignore this email.`,
-  html: `<p>Your Fitlog sign-in code is</p><p style="font-size:28px;font-weight:600;letter-spacing:4px">${codeText}</p><p>It expires in 10 minutes. If you didn't ask for it, ignore this email.</p>`,
-});
 
 const devBody = z.object({
   handle,
