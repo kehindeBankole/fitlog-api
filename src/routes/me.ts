@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { rateLimit } from "../lib/rate-limit";
 import { z } from "zod";
 import { appleKeyConfig, openRefreshToken, revokeRefreshToken } from "../lib/apple-tokens";
 import { requireAuth } from "../lib/auth";
@@ -87,7 +88,7 @@ export const me = new Hono<AppEnv>()
     );
     return c.json({ users });
   })
-  .patch("/", async (c) => {
+  .patch("/", rateLimit("WRITE_LIMITER"), async (c) => {
     const userId = c.get("userId");
     const changes = await parseJson(c, profileChanges);
     if (changes.avatarKey) {

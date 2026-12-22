@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { rateLimit } from "../lib/rate-limit";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { ApiError, badRequest, notFound } from "../lib/errors";
@@ -76,7 +77,7 @@ export const outfits = new Hono<AppEnv>()
     const { page, nextCursor } = await listOutfits(c.env.DB, c.get("userId"), query.limit, cursor);
     return c.json({ outfits: await outfitsToJson(c, page), nextCursor });
   })
-  .post("/", async (c) => {
+  .post("/", rateLimit("WRITE_LIMITER"), async (c) => {
     const userId = c.get("userId");
     const body = await parseJson(c, createBody);
     assertOwnedKeys(userId, { photoKey: body.photoKey, cutoutKey: body.cutoutKey });
@@ -114,7 +115,7 @@ export const outfits = new Hono<AppEnv>()
     return c.json(await outfitToJson(c, row), 201);
   })
   .get("/:id", async (c) => c.json(await outfitToJson(c, await ownedOutfit(c))))
-  .patch("/:id", async (c) => {
+  .patch("/:id", rateLimit("WRITE_LIMITER"), async (c) => {
     const outfit = await ownedOutfit(c);
     const body = await parseJson(c, patchBody);
     assertOwnedKeys(c.get("userId"), { photoKey: body.photoKey, cutoutKey: body.cutoutKey });
@@ -147,20 +148,20 @@ export const outfits = new Hono<AppEnv>()
     if (replaced.length) c.executionCtx.waitUntil(deleteObjects(c.env, replaced));
     return c.json(await outfitToJson(c, updated));
   })
-  .delete("/:id", async (c) => {
+  .delete("/:id", rateLimit("WRITE_LIMITER"), async (c) => {
     const outfit = await ownedOutfit(c);
     // outfit_items, likes and comments go with it (ON DELETE CASCADE). Closet items stay.
     await c.env.DB.prepare("DELETE FROM outfits WHERE id = ?").bind(outfit.id).run();
     await deleteObjects(c.env, [outfit.photo_key, outfit.cutout_key]);
     return c.body(null, 204);
   })
-  .post("/:id/items", async (c) => {
+  .post("/:id/items", rateLimit("WRITE_LIMITER"), async (c) => {
     const outfit = await ownedOutfit(c);
     const body = await parseJson(c, linkBody);
     await c.env.DB.batch(linkStatements(c, outfit.id, await ownedItemsOrThrow(c, body.itemIds)));
     return c.json(await outfitToJson(c, outfit));
   })
-  .delete("/:id/items/:itemId", async (c) => {
+  .delete("/:id/items/:itemId", rateLimit("WRITE_LIMITER"), async (c) => {
     const outfit = await ownedOutfit(c);
     const itemId = idParam(c.req.param("itemId")!, "Item");
     await c.env.DB.prepare("DELETE FROM outfit_items WHERE outfit_id = ? AND item_id = ?").bind(outfit.id, itemId).run();

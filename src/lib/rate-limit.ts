@@ -2,7 +2,7 @@ import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../types";
 import { ApiError } from "./errors";
 
-type LimiterName = "COMMENT_LIMITER" | "LIKE_LIMITER" | "FOLLOW_LIMITER" | "AUTH_IP_LIMITER" | "REPORT_LIMITER" | "UPLOAD_LIMITER";
+type LimiterName = "COMMENT_LIMITER" | "LIKE_LIMITER" | "FOLLOW_LIMITER" | "AUTH_IP_LIMITER" | "REPORT_LIMITER" | "UPLOAD_LIMITER" | "WRITE_LIMITER" | "LOOKUP_LIMITER";
 
 /**
  * Per-user rate limit using a Workers Rate Limiting binding (limits in wrangler.jsonc).

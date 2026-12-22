@@ -125,3 +125,56 @@ describe("upload slot rate limit", () => {
     expect(new Set(keys)).toEqual(new Set([me.user.id]));
   });
 });
+
+describe("write and lookup rate limits", () => {
+  async function as(token: string, bindings: Record<string, RateLimit>, method: string, path: string, body?: unknown) {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request(`${BASE}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+      { ...env, ...bindings },
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    return res.status;
+  }
+
+  it("counts outfit, item and profile writes on WRITE_LIMITER, and leaves reads alone", async () => {
+    const me = await signIn("writes");
+    const outfit = (await api("POST", "/outfits", { token: me.token, body: { wornOn: "2026-12-22" } })).json;
+    const item = (await api("POST", "/items", { token: me.token, body: { name: "Tee", category: "top" } })).json;
+    const writes: [string, string, unknown?][] = [
+      ["POST", "/outfits", { wornOn: "2026-12-22" }],
+      ["PATCH", `/outfits/${outfit.id}`, { note: "x" }],
+      ["POST", `/outfits/${outfit.id}/items`, { itemIds: [item.id] }],
+      ["DELETE", `/outfits/${outfit.id}/items/${item.id}`],
+      ["POST", "/items", { name: "Hat", category: "accessory" }],
+      ["PATCH", `/items/${item.id}`, { name: "Tee 2" }],
+      ["PATCH", "/me", { displayName: "W" }],
+      ["DELETE", `/items/${item.id}`],
+      ["DELETE", `/outfits/${outfit.id}`],
+    ];
+    for (const [method, path, body] of writes) {
+      const refuse = fakeLimiter(0);
+      expect(await as(me.token, { WRITE_LIMITER: refuse.limiter }, method, path, body), `${method} ${path}`).toBe(429);
+      expect(refuse.keys).toEqual([me.user.id]);
+    }
+    const refuse = fakeLimiter(0).limiter;
+    for (const path of ["/outfits", "/items", "/me", `/users/${me.user.id}`]) {
+      expect(await as(me.token, { WRITE_LIMITER: refuse }, "GET", path), path).toBe(200);
+    }
+  });
+
+  it("limits handle lookup and search on LOOKUP_LIMITER", async () => {
+    const me = await signIn("lookups");
+    const { limiter, keys } = fakeLimiter(1);
+    const b = { LOOKUP_LIMITER: limiter };
+    expect(await as(me.token, b, "GET", "/users/search?q=ab")).toBe(200);
+    expect(await as(me.token, b, "GET", "/users/search?q=ab")).toBe(429);
+    expect(await as(me.token, b, "GET", `/users?handle=${me.user.handle}`)).toBe(429);
+    expect(new Set(keys)).toEqual(new Set([me.user.id]));
+  });
+});

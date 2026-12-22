@@ -67,7 +67,7 @@ export const users = new Hono<AppEnv>()
   // Find People: handles starting with q, or display names with a word starting with q. Up to 20,
   // handle matches first (exact, then shortest), then names. Leaves out me, hidden accounts and blocks either way.
   // Registered before /:id so "search" isn't read as an id.
-  .get("/search", async (c) => {
+  .get("/search", rateLimit("LOOKUP_LIMITER"), async (c) => {
     const { q, limit } = parseQuery(c, searchQuery);
     const me = c.get("userId");
     const { results } = await c.env.DB.prepare(
@@ -96,7 +96,7 @@ export const users = new Hono<AppEnv>()
     return c.json({ users });
   })
   // Exact handle lookup, so people can find each other to follow.
-  .get("/", async (c) => {
+  .get("/", rateLimit("LOOKUP_LIMITER"), async (c) => {
     const { handle } = parseQuery(c, lookupQuery);
     const { user, blocks } = await openableUser(c, await getUserByHandle(c.env.DB, handle));
     return c.json(await profile(c, user, blocks));

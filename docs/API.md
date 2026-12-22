@@ -713,7 +713,13 @@ Makes the target visible again and marks its reports reviewed, so only new repor
 
 ## Rate limits
 
-Per user, per minute: comments 10, likes 60, follows and blocks 30, reports 10, upload slots 20 (`POST /uploads` and `POST /uploads/avatar` together) (`POST` only; reads, unlikes, unfollows and unblocks are not limited). Over the limit:
+Per user, per minute:
+- comments 10, likes 60, follows and blocks 30, reports 10 (`POST` only; unlikes, unfollows and unblocks are not limited);
+- upload slots 20 (`POST /uploads` and `POST /uploads/avatar` together);
+- writes 300: `POST`, `PATCH` and `DELETE` on `/outfits`, `/outfits/:id`, `/outfits/:id/items`, `/items`, `/items/:id`, plus `PATCH /me`. Sync of a large closet can reach this: stop on `429` and continue on the next sync;
+- user lookups 120: `GET /users?handle=` and `GET /users/search` together. Debounce search-as-you-type.
+
+Other reads are not limited. Over the limit:
 
 ```
 HTTP/1.1 429 Too Many Requests

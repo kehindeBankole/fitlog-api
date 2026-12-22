@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { rateLimit } from "../lib/rate-limit";
 import { z } from "zod";
 import { requireAuth } from "../lib/auth";
 import { ApiError, notFound } from "../lib/errors";
@@ -39,7 +40,7 @@ export const items = new Hono<AppEnv>()
     const rows = await listItems(c.env.DB, c.get("userId"), category);
     return c.json({ items: await Promise.all(rows.map((r) => toItemJson(c, r))) });
   })
-  .post("/", async (c) => {
+  .post("/", rateLimit("WRITE_LIMITER"), async (c) => {
     const userId = c.get("userId");
     const body = await parseJson(c, createBody);
     assertOwnedKeys(userId, { imageKey: body.imageKey });
@@ -69,7 +70,7 @@ export const items = new Hono<AppEnv>()
     return c.json(await toItemJson(c, row), 201);
   })
   .get("/:id", async (c) => c.json(await toItemJson(c, await ownedItem(c))))
-  .patch("/:id", async (c) => {
+  .patch("/:id", rateLimit("WRITE_LIMITER"), async (c) => {
     const item = await ownedItem(c);
     const body = await parseJson(c, patchBody);
     assertOwnedKeys(c.get("userId"), { imageKey: body.imageKey });
@@ -91,7 +92,7 @@ export const items = new Hono<AppEnv>()
     }
     return c.json(await toItemJson(c, updated));
   })
-  .delete("/:id", async (c) => {
+  .delete("/:id", rateLimit("WRITE_LIMITER"), async (c) => {
     const item = await ownedItem(c);
     // outfit_items rows go with it (ON DELETE CASCADE).
     await c.env.DB.prepare("DELETE FROM items WHERE id = ?").bind(item.id).run();
